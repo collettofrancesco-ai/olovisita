@@ -237,12 +237,12 @@ def check_facilities_structure(text):
     # forniti, quindi un campo mancante nel sorgente non è per forza un errore DI manage_users.py,
     # ma è comunque un dato incompleto da correggere prima che causi problemi (es. login con
     # nome vuoto, o un avatar che non si carica).
-    # Eccezione: l'account con role 'Admin' può avere la specialità vuota (non è un medico).
+    # Eccezione: l'account con role 'Amministratore Sistema' può avere la specialità vuota (non è un medico).
     problems = [
         f"[{manage_users.FACILITY_LABELS[facility]}] {fields.get('username') or obj_text[:50]}: mancano {', '.join(missing)}"
         for facility, obj_text, fields in all_users
         if (missing := [f for f in REQUIRED_USER_FIELDS
-                        if not fields.get(f) and not (f == 'spec' and manage_users.extract_field(obj_text, 'role') == 'Admin')])
+                        if not fields.get(f) and not (f == 'spec' and manage_users.extract_field(obj_text, 'role') == 'Amministratore Sistema')])
     ]
     if problems:
         ok = False
