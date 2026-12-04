@@ -4675,7 +4675,7 @@
                 users: [
                     { username: 'aurelio.maggio', name: 'Prof. Aurelio Maggio', spec: 'Ematologia', avatar: 'AM', color: '#00796b', bg: '#e0f2f1', passwordHash: '59f6d4f1e99ea65613ddcb31fa843bcfcfce8ac4f9bc504ae9af590920a7dcbe' },
                     { username: 'simona.raso', name: 'Dr.ssa Simona Raso', spec: 'Ematologia', role: 'Medico', avatar: 'SR', color: '#004d40', bg: '#b2dfdb', passwordHash: '864b9f774780984cd1738599e27d56684c290c5a457db17ccc9d017a09bbe558' },
-                    { username: 'francesco.colletto', name: 'Dr. Francesco Colletto', spec: 'Ematologia', avatar: 'FC', color: '#00796b', bg: '#e0f2f1', passwordHash: '2fcc4aa76ab5f20303e7772377bbe189889e9c11f167187287d4bed881d6ce4b' },
+                    { username: 'francesco.colletto', name: 'Dati Integrazione', spec: 'Ematologia', role: 'Admin', avatar: 'DI', color: '#00796b', bg: '#e0f2f1', passwordHash: '2fcc4aa76ab5f20303e7772377bbe189889e9c11f167187287d4bed881d6ce4b' },
                     { username: 'mnapolitano', name: 'Prof.ssa Mariasanta Napolitano', spec: 'Ematologia', role: 'Medico', avatar: 'MN', color: '#00796b', bg: '#e0f2f1', passwordHash: '118b3a7fe91f72e0533197808578339aee134bc41daf9684832b8ecd187c6a0b' },
                     { username: 'rdimaggio', name: 'Dott. Rosario Di Maggio', spec: 'Ematologia', role: 'Medico', avatar: 'DR', color: '#00796b', bg: '#e0f2f1', passwordHash: '5d26ed7a76c6d21bef1b4c2ab9b7cd2d315d80e0cce3d21b45f0fde31c7fa36a' },
                     { username: 'rtomasello', name: 'Dott. Riccardo Tomasello', spec: 'Ematologia', role: 'Medico', avatar: 'DR', color: '#00796b', bg: '#e0f2f1', passwordHash: '319b0bd28f6bcef719fb38866c1462a6ef6557d33cf418429432786864ba15dd' },
@@ -8843,6 +8843,7 @@ function pushBrowserNotif(title, body, tag) {
             activeFacilityId = saved.role;
             DOCTORS[activeFacilityId].name = user.name;
             DOCTORS[activeFacilityId].spec = user.spec;
+            DOCTORS[activeFacilityId].role = user.role;
             DOCTORS[activeFacilityId].avatar = user.avatar;
             DOCTORS[activeFacilityId].color = user.color;
             DOCTORS[activeFacilityId].bg = user.bg;
@@ -9104,6 +9105,7 @@ function pushBrowserNotif(title, body, tag) {
             // updateAdminUserProfile.
             DOCTORS[activeFacilityId].name = (override && override.name) || user.name;
             DOCTORS[activeFacilityId].spec = (override && override.spec) || user.spec;
+            DOCTORS[activeFacilityId].role = user.role;
             DOCTORS[activeFacilityId].avatar = user.avatar;
             DOCTORS[activeFacilityId].color = user.color;
             DOCTORS[activeFacilityId].bg = user.bg;
@@ -9330,7 +9332,11 @@ function pushBrowserNotif(title, body, tag) {
 
             const av = document.getElementById('hdr-avatar');
             av.textContent = d.avatar; av.style.background = d.bg; av.style.color = d.color;
-            document.getElementById('hdr-name').textContent = d.name;
+            const hdrName = document.getElementById('hdr-name');
+            hdrName.textContent = d.name;
+            // Ruolo (solo etichetta) mostrato accanto al nome, solo per la struttura realmente autenticata.
+            const hdrRole = (role === activeFacilityId && d.role) ? d.role : '';
+            if (hdrRole) hdrName.insertAdjacentHTML('beforeend', ` <span class="badge bg-light text-dark ms-1" style="font-size:.6rem;vertical-align:middle;">${escapeHtml(hdrRole)}</span>`);
             document.getElementById('hdr-sub').textContent = (currentLang === 'it' && d.spec === 'Urologia' ? t('spec_cardio') : d.spec) + ' — ' + d.facility;
 
             const isS1 = role === 'struttura1';
