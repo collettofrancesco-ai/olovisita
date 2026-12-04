@@ -1954,9 +1954,31 @@
             font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: #9fb0c8;
         }
         #admin-dashboard-section .admin-control-gated > hr { border-color: rgba(255,255,255,.12); opacity: 1; }
-        @media (max-width: 767px) {
-            #admin-dashboard-section .admin-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        /* Rifinitura visiva unica dell'area admin (tema scuro coerente con la schermata di accesso).
+           Blocco finale: sovrascrive le regole precedenti senza cambiare ID, classi o JavaScript. */
+        #admin-view-overlay {
+            background: radial-gradient(at 12% 0%, rgba(21,111,160,.16), rgba(0,0,0,0) 520px), #071321 !important;
         }
+        #admin-dashboard-section .admin-tab {
+            background: rgba(255,255,255,.035);
+            border: 1px solid rgba(255,255,255,.12);
+            color: #e6eef8;
+            box-shadow: none;
+        }
+        #admin-dashboard-section .admin-tab small { color: #a9bbd2; opacity: 1; }
+        #admin-dashboard-section .admin-tab:hover { background: rgba(255,255,255,.07); }
+        #admin-dashboard-section .admin-tab.active {
+            background: rgba(77,170,207,.16);
+            border-color: #51c9f1;
+            color: #f2fbff;
+            box-shadow: inset 0 -3px 0 #51c9f1;
+        }
+        #admin-dashboard-section .admin-tab.active i { color: #7fd8f5; }
+        #admin-dashboard-section .admin-tab:focus-visible { outline: 2px solid #7fd8f5; outline-offset: 2px; }
+        #admin-dashboard-section .text-muted,
+        #admin-dashboard-section small.text-muted { color: #a9bbd2 !important; }
+        #admin-dashboard-section input::placeholder,
+        #admin-dashboard-section textarea::placeholder { color: #8195b0; opacity: 1; }
 </style>
 </head>
 
