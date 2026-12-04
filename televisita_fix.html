@@ -4641,7 +4641,7 @@
             if (userSelect && userSelect.children.length > 0) {
                 const selectedVal = userSelect.value;
                 userSelect.innerHTML = '';
-                FACILITIES[activeFacilityId].users.forEach(u => {
+                sortUsersForLogin(FACILITIES[activeFacilityId].users).forEach(u => {
                     const opt = document.createElement('option');
                     opt.value = u.username;
                     let specKey = 'spec_' + u.spec.toLowerCase();
@@ -4650,7 +4650,7 @@
                     if (u.spec === 'Ematologia') specKey = 'spec_ematologia';
                     if (u.spec === 'Oncologia') specKey = 'spec_oncologia';
                     const specTranslated = t(specKey) !== specKey ? t(specKey) : u.spec;
-                    opt.textContent = `${u.name} (${specTranslated})`;
+                    opt.textContent = userOptionLabel(u, specTranslated);
                     userSelect.appendChild(opt);
                 });
                 userSelect.value = selectedVal;
@@ -6920,6 +6920,21 @@
             return d.innerHTML.replace(/'/g, '&#39;');
         }
 
+        // Menu di accesso: utenti in ordine alfabetico per cognome (titoli come Dr./Dott./Prof. ignorati).
+        function userSortKey(u) {
+            const bare = u.name.replace(/^(Dr\.ssa|Dott\.ssa|Dott\.|Dr\.|Prof\.ssa|Prof\.)\s+/, '');
+            // Cognome = tutto ciò che segue il primo nome (così "Di Maggio" resta sotto la D).
+            return bare.split(/\s+/).slice(1).join(' ').toLowerCase();
+        }
+        function sortUsersForLogin(users) {
+            return [...users].sort((a, b) => userSortKey(a).localeCompare(userSortKey(b), 'it'));
+        }
+        // Etichetta del menu: "Nome (specialità)", oppure "Nome (ruolo)" se la specialità è vuota.
+        function userOptionLabel(u, specTranslated) {
+            const tag = specTranslated || u.role || '';
+            return tag ? `${u.name} (${tag})` : u.name;
+        }
+
         // Nome completo per documenti e messaggi: tra parentesi la specialità, o il ruolo se la specialità è vuota (account admin).
         function doctorDisplayName(d) {
             const tag = d.spec || d.role || '';
@@ -8826,7 +8841,7 @@ function pushBrowserNotif(title, body, tag) {
             // Popola il dropdown dei profili utenti collegati
             const userSelect = document.getElementById('user-select');
             userSelect.innerHTML = '';
-            facility.users.forEach(u => {
+            sortUsersForLogin(facility.users).forEach(u => {
                 const opt = document.createElement('option');
                 opt.value = u.username;
                 let specKey = 'spec_' + u.spec.toLowerCase();
@@ -8835,7 +8850,7 @@ function pushBrowserNotif(title, body, tag) {
                 if (u.spec === 'Ematologia') specKey = 'spec_ematologia';
                 if (u.spec === 'Oncologia') specKey = 'spec_oncologia';
                 const specTranslated = t(specKey) !== specKey ? t(specKey) : u.spec;
-                opt.textContent = `${u.name} (${specTranslated})`;
+                opt.textContent = userOptionLabel(u, specTranslated);
                 userSelect.appendChild(opt);
             });
 
