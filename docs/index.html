@@ -1928,6 +1928,32 @@
         #admin-pw-requests-list .text-muted { color: #5b6b80 !important; }
         #admin-pw-requests-list .form-control { background-color: #fff; color: #1d2a3a; border-color: #b8c2d0; }
         #admin-pw-requests-list .btn:not(.btn-success):not(.btn-warning) { color: #1d2a3a; background: #fff; border-color: #9aa8ba; }
+        /* Strutture: una per riga a tutta larghezza (prima due colonne strette: tabelle schiacciate
+           e scorrimenti annidati). Gli account di ogni struttura si dispongono in griglia. */
+        #admin-dashboard-section #admin-section-facilities > [class*="col-md-6"] { flex: 0 0 100%; max-width: 100%; }
+        #admin-dashboard-section #admin-users-struttura1,
+        #admin-dashboard-section #admin-users-struttura2 {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: .6rem;
+        }
+        #admin-dashboard-section .admin-user-row { margin-bottom: 0 !important; }
+        #admin-dashboard-section #admin-section-facilities .admin-control-gated > .fw-semibold { margin-top: .25rem; }
+        #admin-dashboard-section #admin-section-facilities table.table { font-size: .8rem; }
+        #admin-dashboard-section #admin-section-facilities .table-responsive { max-height: 260px; border-radius: 10px; }
+        #admin-dashboard-section #admin-section-facilities .table td,
+        #admin-dashboard-section #admin-section-facilities .table th { vertical-align: middle; white-space: normal; }
+        #admin-dashboard-section #admin-section-facilities .table-striped > tbody > tr:nth-of-type(odd) > * { --bs-table-accent-bg: rgba(255,255,255,.03); color: #e6edf7; }
+        #admin-dashboard-section #admin-section-facilities .table > :not(caption) > * > * { color: #e6edf7; background-color: transparent; }
+        #admin-dashboard-section #admin-section-facilities thead.table-light th { background: rgba(255,255,255,.08); color: #9fb0c8; }
+        @media (max-width: 1100px) {
+            #admin-dashboard-section #admin-users-struttura1,
+            #admin-dashboard-section #admin-users-struttura2 { grid-template-columns: 1fr; }
+        }
+        /* Area di gestione (sbloccata con la chiave di controllo): spazio interno e titoli di sezione. */
+        #admin-dashboard-section .admin-control-gated { padding: 1rem 1.1rem; }
+        #admin-dashboard-section .admin-control-gated > .fw-semibold {
+            font-size: .72rem; text-transform: uppercase; letter-spacing: .07em; color: #9fb0c8;
+        }
+        #admin-dashboard-section .admin-control-gated > hr { border-color: rgba(255,255,255,.12); opacity: 1; }
         @media (max-width: 767px) {
             #admin-dashboard-section .admin-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
