@@ -1859,7 +1859,54 @@
                 display: none !important;
             }
         }
-    </style>
+            /* ---- Pannello admin: navigazione a schede ---- */
+        #admin-dashboard-section .admin-tabs {
+            display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin: .25rem 0 1.25rem;
+        }
+        #admin-dashboard-section .admin-tab {
+            display: flex; flex-direction: column; align-items: flex-start; gap: .1rem;
+            text-align: left; padding: .75rem 1rem; border-radius: 12px; cursor: pointer;
+            background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.18); color: #fff;
+            transition: background .15s ease, color .15s ease, box-shadow .15s ease;
+        }
+        #admin-dashboard-section .admin-tab i { font-size: 1.1rem; margin-bottom: .2rem; }
+        #admin-dashboard-section .admin-tab span { font-weight: 700; font-size: .95rem; }
+        #admin-dashboard-section .admin-tab small { opacity: .75; font-size: .72rem; }
+        #admin-dashboard-section .admin-tab:hover { background: rgba(255,255,255,.14); }
+        #admin-dashboard-section .admin-tab.active { background: #fff; color: #0d2f6e; border-color: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+        #admin-dashboard-section .admin-tab:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+        #admin-dashboard-section .admin-pane { display: none; }
+        #admin-dashboard-section .admin-pane.active { display: block; }
+        #admin-dashboard-section .admin-pane-intro { color: rgba(255,255,255,.85); font-size: .88rem; margin: 0 0 1rem; }
+        /* Contrasto uniforme: prima alcune schede erano bianche con testo chiaro. */
+        #admin-dashboard-section .login-card,
+        #admin-dashboard-section .sync-health-strip {
+            background: rgba(14, 24, 44, .92); color: #e6edf7;
+            border: 1px solid rgba(255,255,255,.12); box-shadow: 0 6px 18px rgba(0,0,0,.18);
+        }
+        #admin-dashboard-section .sync-health-strip { border-radius: 12px; padding: .75rem 1rem; }
+        #admin-dashboard-section .login-card h6,
+        #admin-dashboard-section .sync-health-strip .fw-bold { color: #f2f6fc; }
+        #admin-dashboard-section .login-card .text-muted,
+        #admin-dashboard-section .sync-health-strip .text-muted,
+        #admin-dashboard-section .admin-control-locked-msg { color: #9fb0c8 !important; }
+        #admin-dashboard-section .form-control,
+        #admin-dashboard-section .form-select {
+            background-color: rgba(255,255,255,.07); color: #e6edf7; border-color: rgba(255,255,255,.2);
+        }
+        #admin-dashboard-section .form-control::placeholder { color: #7f91ab; }
+        #admin-dashboard-section .form-select option { color: #111; }
+        /* Sovrascrive i fondi bianchi impostati in precedenza su schede e campi di ricerca. */
+        #admin-dashboard-section #admin-control-key-section,
+        #admin-dashboard-section #admin-control-unlocked-badge,
+        #admin-dashboard-section .admin-control-gated,
+        #admin-dashboard-section #admin-user-search,
+        #admin-dashboard-section #admin-user-facility-filter,
+        #admin-dashboard-section #admin-user-state-filter { background: rgba(14, 24, 44, .92); color: #e6edf7; }
+        @media (max-width: 767px) {
+            #admin-dashboard-section .admin-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+</style>
 </head>
 
 <body>
@@ -2151,17 +2198,24 @@
                     </button>
                 </div>
 
-                <nav class="admin-quick-nav" aria-label="Navigazione pannello amministratore">
-                    <a class="btn btn-sm btn-primary" href="#admin-section-status"><i class="bi bi-speedometer2 me-1"></i>Panoramica</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="#admin-section-diagnostics"><i class="bi bi-router me-1"></i>Diagnostica</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="#admin-section-facilities"><i class="bi bi-hospital me-1"></i>Strutture</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="#admin-section-requests"><i class="bi bi-inbox me-1"></i>Richieste</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="#admin-section-tools"><i class="bi bi-tools me-1"></i>Strumenti admin</a>
-                    <a class="btn btn-sm btn-outline-secondary" href="#admin-section-operations"><i class="bi bi-journal-text me-1"></i>Log operazioni</a>
+                <nav class="admin-tabs" role="tablist" aria-label="Sezioni del pannello amministratore">
+                    <button type="button" class="admin-tab active" data-tab="stato" role="tab" onclick="showAdminTab('stato')">
+                        <i class="bi bi-speedometer2"></i><span>Stato</span><small>Collegamenti e allineamento</small>
+                    </button>
+                    <button type="button" class="admin-tab" data-tab="strutture" role="tab" onclick="showAdminTab('strutture')">
+                        <i class="bi bi-hospital"></i><span>Strutture</span><small>Visite, accessi e backup</small>
+                    </button>
+                    <button type="button" class="admin-tab" data-tab="account" role="tab" onclick="showAdminTab('account')">
+                        <i class="bi bi-people"></i><span>Account</span><small>Richieste e nuovi utenti</small>
+                    </button>
+                    <button type="button" class="admin-tab" data-tab="sistema" role="tab" onclick="showAdminTab('sistema')">
+                        <i class="bi bi-gear"></i><span>Sistema</span><small>Chiavi, codice e backup</small>
+                    </button>
                 </nav>
-
-                <div class="row g-4 mb-1">
-                    <div class="col-12">
+                <section class="admin-pane active" data-pane="stato">
+                    <p class="admin-pane-intro">Qui vedi se le due strutture sono collegate e sullo stesso canale. Controlla questa scheda per prima.</p>
+                    <div class="row g-4 mb-1">
+                        <div class="col-12">
                         <div id="admin-section-status" class="login-card mb-3" style="cursor:default;max-width:none;">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                                 <div>
@@ -2176,51 +2230,8 @@
                             </div>
                             <div id="admin-facility-alerts" class="small mt-2" aria-live="polite"></div>
                         </div>
-                        <div id="admin-control-key-section" class="login-card" style="cursor:default; max-width:none; border-left:4px solid #7b1fa2;">
-                            <h6 class="fw-bold mb-1"><i class="bi bi-pencil-square me-1 text-purple" style="color:#7b1fa2;"></i>Chiave di controllo (gestione utenti / configurazione)</h6>
-                            <p class="text-muted small mb-2">
-                                Separata dalla chiave di lettura backup: senza questa il pannello resta di sola
-                                lettura. Incolla qui il contenuto di
-                                <code>admin_control_private_key.DO_NOT_SHARE.json</code> per abilitare
-                                attivazione/disattivazione utenti, reset password reali e configurazione remota.
-                            </p>
-                            <div class="d-flex gap-2 align-items-start">
-                                <textarea id="admin-control-key-input" class="form-control form-control-sm" rows="2"
-                                    style="font-size:.75rem;" placeholder='{"key_ops":["sign"],"ext":true,"kty":"EC", ...}'></textarea>
-                                <button class="btn btn-sm fw-semibold text-nowrap" style="background:#7b1fa2;color:#fff;" onclick="submitAdminControlKey()">
-                                    Sblocca scrittura
-                                </button>
-                            </div>
-                            <div id="admin-control-key-error" class="text-danger small mt-1" style="min-height:1.2em;"></div>
-                        </div>
-                        <div id="admin-control-unlocked-badge" class="d-flex justify-content-between align-items-center login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #43a047;">
-                            <span class="small"><i class="bi bi-unlock-fill me-1 text-success"></i>Scrittura abilitata: gestione utenti e configurazione remota sono attive.</span>
-                            <button class="btn btn-link btn-sm" onclick="forgetAdminControlKey()">Dimentica chiave di controllo</button>
-                        </div>
-                        <div class="admin-control-gated login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #b71c1c;">
-                            <h6 class="fw-bold mb-1"><i class="bi bi-key-fill me-1" style="color:#b71c1c;"></i>Codice Stanza (segreto di rete)</h6>
-                            <p class="text-muted small mb-2">
-                                Da questo derivano topic MQTT e chiave di cifratura del canale Network tra le due
-                                strutture. Va applicato a <strong>entrambe insieme</strong>, identico: viene generato
-                                qui e distribuito via canale firmato, mai digitato a mano dal personale.
-                            </p>
-                            <div id="admin-groupcode-status" class="small mb-2 text-muted">Stato: verifica in corso...</div>
-                            <div class="d-flex gap-2 align-items-center mb-2">
-                                <input type="password" id="admin-groupcode-input" class="form-control form-control-sm"
-                                    style="font-size:.75rem;" placeholder="Nuovo Codice Stanza" readonly>
-                                <button class="btn btn-outline-secondary btn-sm text-nowrap" style="font-size:.7rem;" type="button"
-                                    onclick="toggleAdminGroupCodeVisibility()"><i id="admin-groupcode-eye" class="bi bi-eye"></i></button>
-                            </div>
-                            <div class="d-flex gap-2">
-                                <button class="btn btn-outline-dark btn-sm text-nowrap" style="font-size:.7rem;"
-                                    onclick="generateAdminGroupCode()">Genera nuovo casuale</button>
-                                <button class="btn btn-danger btn-sm text-nowrap" style="font-size:.7rem;"
-                                    onclick="applyAdminGroupCode()">Applica a entrambe le strutture</button>
-                            </div>
                         </div>
                     </div>
-                </div>
-
                 <div id="admin-section-diagnostics" class="login-card mb-4" style="cursor:default;max-width:none;">
                     <div class="sync-health-strip mb-3" aria-live="polite">
                         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -2244,7 +2255,9 @@
                     </div>
                     <div id="admin-sync-log" class="admin-sync-log small" aria-live="polite"></div>
                 </div>
-
+                </section>
+                <section class="admin-pane" data-pane="strutture">
+                    <p class="admin-pane-intro">Televisite, accessi e backup di ciascuna struttura. Usa la ricerca per trovare un account.</p>
                 <div class="login-card mb-3" style="cursor:default;max-width:none;">
                     <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
                         <h6 class="fw-bold mb-0"><i class="bi bi-people me-1"></i>Ricerca account</h6>
@@ -2261,7 +2274,6 @@
                     </div>
                     <div class="text-muted small mt-1">Cerca qui e poi usa le azioni nell’account corrispondente sotto la sua struttura.</div>
                 </div>
-
                 <div id="admin-section-facilities" class="row g-4">
                     <div class="col-md-6">
                         <div class="login-card" style="cursor:default;">
@@ -2300,7 +2312,7 @@
                             <div id="admin-audit-struttura1"></div>
 
                             <div class="admin-control-locked-msg text-muted small mt-3 fst-italic">
-                                Carica la chiave di controllo (sopra) per gestire utenti e configurazione di questa struttura.
+                                Per gestire utenti e configurazione di questa struttura serve la chiave di controllo: sbloccala nella scheda Sistema.
                             </div>
                             <div class="admin-control-gated" style="display:none;">
                                 <hr class="my-2">
@@ -2363,7 +2375,7 @@
                             <div id="admin-audit-struttura2"></div>
 
                             <div class="admin-control-locked-msg text-muted small mt-3 fst-italic">
-                                Carica la chiave di controllo (sopra) per gestire utenti e configurazione di questa struttura.
+                                Per gestire utenti e configurazione di questa struttura serve la chiave di controllo: sbloccala nella scheda Sistema.
                             </div>
                             <div class="admin-control-gated" style="display:none;">
                                 <hr class="my-2">
@@ -2390,7 +2402,9 @@
                         </div>
                     </div>
                 </div>
-
+                </section>
+                <section class="admin-pane" data-pane="account">
+                    <p class="admin-pane-intro">Richieste di cambio password e creazione o reset degli account.</p>
                 <div id="admin-section-requests" class="row g-4 mt-1">
                     <div class="col-12">
                         <div id="admin-pw-requests-card" class="login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #f9a825;">
@@ -2401,62 +2415,6 @@
                         </div>
                     </div>
                 </div>
-
-                <div id="admin-section-tools" class="row g-4 mt-1">
-                    <div class="col-12">
-                        <div class="login-card" style="cursor:default; max-width:none;">
-                            <div class="d-flex align-items-center gap-2 mb-2">
-                                <span class="badge bg-primary">Solo questo browser</span>
-                                <h6 class="fw-bold mb-0"><i class="bi bi-sliders me-1"></i>Preferenze e strumenti locali</h6>
-                            </div>
-                            <p class="text-muted small mb-2">
-                                Non toccano le strutture, solo quando questo pannello colora di giallo/rosso lo stato di una struttura.
-                            </p>
-                            <div class="d-flex gap-3 align-items-end flex-wrap">
-                                <div>
-                                    <label class="form-label small fw-semibold text-muted mb-0">Giallo dopo (min)</label>
-                                    <input type="number" id="admin-threshold-stale" class="form-control form-control-sm" style="max-width:90px;" min="1">
-                                </div>
-                                <div>
-                                    <label class="form-label small fw-semibold text-muted mb-0">Rosso dopo (min)</label>
-                                    <input type="number" id="admin-threshold-danger" class="form-control form-control-sm" style="max-width:90px;" min="1">
-                                </div>
-                                <button class="btn btn-outline-secondary btn-sm" onclick="saveAdminThresholds()">Salva soglie</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row g-4 mt-1">
-                    <div class="col-12">
-                        <div class="login-card" style="cursor:default; max-width:none;">
-                            <div class="d-flex align-items-center justify-content-between mb-1">
-                                <h6 class="fw-bold mb-0">
-                                    <i class="bi bi-hdd-fill me-1"></i>Backup Automatico su Disco
-                                </h6>
-                                <span id="admin-auto-backup-status" class="small text-muted" style="font-size:0.7rem;"></span>
-                            </div>
-                            <button type="button" id="btn-admin-auto-backup-toggle" class="btn btn-outline-success btn-sm fw-semibold"
-                                onclick="toggleAdminAutoBackup()" style="font-size:0.75rem;">
-                                <i class="bi bi-play-fill me-1"></i> Attiva Backup Automatico
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="admin-section-operations" class="row g-4 mt-1">
-                    <div class="col-12">
-                        <div class="login-card" style="cursor:default;max-width:none;">
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                                <div><h6 class="fw-bold mb-0"><i class="bi bi-journal-text me-1"></i>Registro operazioni admin</h6>
-                                    <div class="small text-muted">Storico locale a questo browser. “Accettato dal broker” non prova che una struttura abbia applicato il comando.</div></div>
-                                <button class="btn btn-outline-secondary btn-sm" onclick="exportAdminOperationsCsv()"><i class="bi bi-download me-1"></i>Esporta CSV</button>
-                            </div>
-                            <div id="admin-operations-log" class="small" aria-live="polite"></div>
-                        </div>
-                    </div>
-                </div>
-
                 <div class="row g-4 mt-1">
                     <div class="col-12">
                         <div class="login-card" style="cursor:default; max-width:none;">
@@ -2544,6 +2502,108 @@
                         </div>
                     </div>
                 </div>
+                </section>
+                <section class="admin-pane" data-pane="sistema">
+                    <p class="admin-pane-intro">Chiavi, Codice Stanza, soglie di allerta e backup. Le azioni che cambiano le strutture richiedono la chiave di controllo.</p>
+                    <div class="row g-4 mb-1">
+                        <div class="col-12">
+                        <div id="admin-control-key-section" class="login-card" style="cursor:default; max-width:none; border-left:4px solid #7b1fa2;">
+                            <h6 class="fw-bold mb-1"><i class="bi bi-pencil-square me-1 text-purple" style="color:#7b1fa2;"></i>Chiave di controllo (gestione utenti / configurazione)</h6>
+                            <p class="text-muted small mb-2">
+                                Separata dalla chiave di lettura backup: senza questa il pannello resta di sola
+                                lettura. Incolla qui il contenuto di
+                                <code>admin_control_private_key.DO_NOT_SHARE.json</code> per abilitare
+                                attivazione/disattivazione utenti, reset password reali e configurazione remota.
+                            </p>
+                            <div class="d-flex gap-2 align-items-start">
+                                <textarea id="admin-control-key-input" class="form-control form-control-sm" rows="2"
+                                    style="font-size:.75rem;" placeholder='{"key_ops":["sign"],"ext":true,"kty":"EC", ...}'></textarea>
+                                <button class="btn btn-sm fw-semibold text-nowrap" style="background:#7b1fa2;color:#fff;" onclick="submitAdminControlKey()">
+                                    Sblocca scrittura
+                                </button>
+                            </div>
+                            <div id="admin-control-key-error" class="text-danger small mt-1" style="min-height:1.2em;"></div>
+                        </div>
+                        <div id="admin-control-unlocked-badge" class="d-flex justify-content-between align-items-center login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #43a047;">
+                            <span class="small"><i class="bi bi-unlock-fill me-1 text-success"></i>Scrittura abilitata: gestione utenti e configurazione remota sono attive.</span>
+                            <button class="btn btn-link btn-sm" onclick="forgetAdminControlKey()">Dimentica chiave di controllo</button>
+                        </div>
+                        <div class="admin-control-gated login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #b71c1c;">
+                            <h6 class="fw-bold mb-1"><i class="bi bi-key-fill me-1" style="color:#b71c1c;"></i>Codice Stanza (segreto di rete)</h6>
+                            <p class="text-muted small mb-2">
+                                Da questo derivano topic MQTT e chiave di cifratura del canale Network tra le due
+                                strutture. Va applicato a <strong>entrambe insieme</strong>, identico: viene generato
+                                qui e distribuito via canale firmato, mai digitato a mano dal personale.
+                            </p>
+                            <div id="admin-groupcode-status" class="small mb-2 text-muted">Stato: verifica in corso...</div>
+                            <div class="d-flex gap-2 align-items-center mb-2">
+                                <input type="password" id="admin-groupcode-input" class="form-control form-control-sm"
+                                    style="font-size:.75rem;" placeholder="Nuovo Codice Stanza" readonly>
+                                <button class="btn btn-outline-secondary btn-sm text-nowrap" style="font-size:.7rem;" type="button"
+                                    onclick="toggleAdminGroupCodeVisibility()"><i id="admin-groupcode-eye" class="bi bi-eye"></i></button>
+                            </div>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-outline-dark btn-sm text-nowrap" style="font-size:.7rem;"
+                                    onclick="generateAdminGroupCode()">Genera nuovo casuale</button>
+                                <button class="btn btn-danger btn-sm text-nowrap" style="font-size:.7rem;"
+                                    onclick="applyAdminGroupCode()">Applica a entrambe le strutture</button>
+                            </div>
+                        </div>
+                        </div>
+                    </div>
+                <div id="admin-section-tools" class="row g-4 mt-1">
+                    <div class="col-12">
+                        <div class="login-card" style="cursor:default; max-width:none;">
+                            <div class="d-flex align-items-center gap-2 mb-2">
+                                <span class="badge bg-primary">Solo questo browser</span>
+                                <h6 class="fw-bold mb-0"><i class="bi bi-sliders me-1"></i>Preferenze e strumenti locali</h6>
+                            </div>
+                            <p class="text-muted small mb-2">
+                                Non toccano le strutture, solo quando questo pannello colora di giallo/rosso lo stato di una struttura.
+                            </p>
+                            <div class="d-flex gap-3 align-items-end flex-wrap">
+                                <div>
+                                    <label class="form-label small fw-semibold text-muted mb-0">Giallo dopo (min)</label>
+                                    <input type="number" id="admin-threshold-stale" class="form-control form-control-sm" style="max-width:90px;" min="1">
+                                </div>
+                                <div>
+                                    <label class="form-label small fw-semibold text-muted mb-0">Rosso dopo (min)</label>
+                                    <input type="number" id="admin-threshold-danger" class="form-control form-control-sm" style="max-width:90px;" min="1">
+                                </div>
+                                <button class="btn btn-outline-secondary btn-sm" onclick="saveAdminThresholds()">Salva soglie</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="row g-4 mt-1">
+                    <div class="col-12">
+                        <div class="login-card" style="cursor:default; max-width:none;">
+                            <div class="d-flex align-items-center justify-content-between mb-1">
+                                <h6 class="fw-bold mb-0">
+                                    <i class="bi bi-hdd-fill me-1"></i>Backup Automatico su Disco
+                                </h6>
+                                <span id="admin-auto-backup-status" class="small text-muted" style="font-size:0.7rem;"></span>
+                            </div>
+                            <button type="button" id="btn-admin-auto-backup-toggle" class="btn btn-outline-success btn-sm fw-semibold"
+                                onclick="toggleAdminAutoBackup()" style="font-size:0.75rem;">
+                                <i class="bi bi-play-fill me-1"></i> Attiva Backup Automatico
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div id="admin-section-operations" class="row g-4 mt-1">
+                    <div class="col-12">
+                        <div class="login-card" style="cursor:default;max-width:none;">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                <div><h6 class="fw-bold mb-0"><i class="bi bi-journal-text me-1"></i>Registro operazioni admin</h6>
+                                    <div class="small text-muted">Storico locale a questo browser. “Accettato dal broker” non prova che una struttura abbia applicato il comando.</div></div>
+                                <button class="btn btn-outline-secondary btn-sm" onclick="exportAdminOperationsCsv()"><i class="bi bi-download me-1"></i>Esporta CSV</button>
+                            </div>
+                            <div id="admin-operations-log" class="small" aria-live="polite"></div>
+                        </div>
+                    </div>
+                </div>
+                </section>
             </div>
         </div>
     </div>
@@ -7379,6 +7439,20 @@
             }
             renderAdminGroupCodeStatus();
         }
+
+        // Schede del pannello admin: mostra una sola sezione alla volta. La scheda scelta
+        // resta ricordata per la sessione del browser (si perde chiudendo la finestra).
+        function showAdminTab(name) {
+            document.querySelectorAll('#admin-dashboard-section .admin-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === name));
+            document.querySelectorAll('#admin-dashboard-section .admin-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+            try { sessionStorage.setItem('admin_tab', name); } catch (_) { }
+        }
+        function restoreAdminTab() {
+            let name = 'stato';
+            try { name = sessionStorage.getItem('admin_tab') || 'stato'; } catch (_) { }
+            showAdminTab(name);
+        }
+        document.addEventListener('DOMContentLoaded', restoreAdminTab);
 
         async function renderAdminGroupCodeStatus() {
             const el = document.getElementById('admin-groupcode-status');
