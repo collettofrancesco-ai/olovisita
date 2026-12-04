@@ -7832,6 +7832,7 @@
                     mqttClient.subscribe(ADMIN_CONTROL_TOPIC + activeFacilityId, { qos: 1 });
                     scheduleControlMissingCheck();
                     scheduleControlKeepalive();
+                    scheduleSelfBackupKeepalive();
                     warnInsecureContext();
 
                     // Sottoscrizione con wildcard "+" a TUTTE le conferme di consenso (vedi
@@ -7903,6 +7904,13 @@
                     // Self-backup retained: arriva solo al cold start, contiene lo stato
                     // completo della propria struttura (visite Centro incluse).
                     if (currentTopicId && receivedTopic === MQTT_TOPIC_BASE + currentTopicId + '/selfbackup/' + activeFacilityId) {
+                        // Copia più recente vista da questo PC (anche fuori dal cold start): serve al
+                        // keepalive per ripubblicare esattamente ciò che il broker ha già, vedi
+                        // scheduleSelfBackupKeepalive.
+                        try {
+                            const seen = message.toString();
+                            if (JSON.parse(seen).ciphertext) rememberSelfBackupEnvelope(seen);
+                        } catch (_) { }
                         if (mqttColdStart) {
                             try {
                                 const data = JSON.parse(message.toString());
@@ -8099,12 +8107,43 @@
                 // e li tratterebbe come proprio self-backup — vedi commento in
                 // handleFacilityControlMessage per il quadro completo del problema.
                 const envelope = { sender: activeFacilityId, iv: encrypted.iv, ciphertext: encrypted.ciphertext };
+                const raw = JSON.stringify(envelope);
+                rememberSelfBackupEnvelope(raw);
                 mqttClient.publish(
                     MQTT_TOPIC_BASE + currentTopicId + '/selfbackup/' + activeFacilityId,
-                    JSON.stringify(envelope),
+                    raw,
                     { qos: 1, retain: true }
                 );
             });
+        }
+
+        // Keepalive del self-backup. Il messaggio retained sul broker pubblico può sparire
+        // dopo qualche giorno senza modifiche (stesso problema del canale di controllo, §5.1):
+        // il PC si limita a ripubblicare BYTE IDENTICI l'ultima copia cifrata che conosce, ogni
+        // 3 ore. Non ricifra nulla e non cambia i dati. L'ultima copia viene aggiornata sia
+        // quando il PC pubblica sia quando riceve il self-backup della propria struttura, così
+        // non rischia di riscrivere sul broker una versione più vecchia di quella già presente.
+        const SELFBACKUP_KEEPALIVE_INTERVAL_MS = 3 * 60 * 60 * 1000;
+        let selfBackupKeepaliveTimer = null;
+        function selfBackupLastCopyKey() { return 'tv_selfbackup_last_' + activeFacilityId; }
+        function rememberSelfBackupEnvelope(raw) {
+            try { localStorage.setItem(selfBackupLastCopyKey(), raw); } catch (_) { }
+        }
+        function selfBackupKeepalive() {
+            if (!mqttClient || !mqttClient.connected || !currentTopicId || S.demoMode) return;
+            let raw = null;
+            try { raw = localStorage.getItem(selfBackupLastCopyKey()); } catch (_) { }
+            if (!raw) return;
+            mqttClient.publish(
+                MQTT_TOPIC_BASE + currentTopicId + '/selfbackup/' + activeFacilityId,
+                raw,
+                { qos: 1, retain: true }
+            );
+        }
+        function scheduleSelfBackupKeepalive() {
+            if (selfBackupKeepaliveTimer) clearInterval(selfBackupKeepaliveTimer);
+            setTimeout(selfBackupKeepalive, 60 * 1000);
+            selfBackupKeepaliveTimer = setInterval(selfBackupKeepalive, SELFBACKUP_KEEPALIVE_INTERVAL_MS);
         }
 
         // Pubblica ogni documento (inclusi privati Centro) come chunks cifrati sul canale
@@ -14746,6 +14785,7 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             // di test, e deve restare anche dopo uno svuotamento.
 
             try { localStorage.removeItem('tv_state'); } catch (_) { }
+            try { localStorage.removeItem(selfBackupLastCopyKey()); } catch (_) { }
 
             // Azzeramento voluto e confermato: il prossimo backup automatico (se attivo) deve
             // poter scrivere questo stato vuoto invece di essere bloccato dal controllo di
