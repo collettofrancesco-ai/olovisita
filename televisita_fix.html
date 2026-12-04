@@ -1903,6 +1903,31 @@
         #admin-dashboard-section #admin-user-search,
         #admin-dashboard-section #admin-user-facility-filter,
         #admin-dashboard-section #admin-user-state-filter { background: rgba(14, 24, 44, .92); color: #e6edf7; }
+        /* Pallini delle schede e rifiniture generali */
+        #admin-dashboard-section .admin-tab { position: relative; }
+        #admin-dashboard-section .admin-tab-badge {
+            position: absolute; top: .55rem; right: .6rem; min-width: 1.45rem; height: 1.45rem; padding: 0 .4rem;
+            border-radius: 999px; background: #e53935; color: #fff; font-size: .75rem; font-weight: 700;
+            display: inline-flex; align-items: center; justify-content: center;
+            animation: adminBadgePulse 1.8s infinite;
+        }
+        #admin-dashboard-section [hidden] { display: none !important; }
+        @keyframes adminBadgePulse {
+            0% { box-shadow: 0 0 0 0 rgba(229,57,53,.55); }
+            70% { box-shadow: 0 0 0 9px rgba(229,57,53,0); }
+            100% { box-shadow: 0 0 0 0 rgba(229,57,53,0); }
+        }
+        #admin-dashboard-section .login-card { border-radius: 16px; }
+        #admin-dashboard-section .login-card:hover { transform: none; }
+        #admin-dashboard-section .login-card h6 { font-size: 1rem; letter-spacing: .01em; }
+        #admin-dashboard-section .btn { border-radius: 10px; font-weight: 600; }
+        #admin-dashboard-section .form-control,
+        #admin-dashboard-section .form-select { border-radius: 10px; }
+        /* Richieste password: le schede hanno sfondo chiaro, quindi testo scuro. */
+        #admin-pw-requests-list > div { color: #1d2a3a; }
+        #admin-pw-requests-list .text-muted { color: #5b6b80 !important; }
+        #admin-pw-requests-list .form-control { background-color: #fff; color: #1d2a3a; border-color: #b8c2d0; }
+        #admin-pw-requests-list .btn:not(.btn-success):not(.btn-warning) { color: #1d2a3a; background: #fff; border-color: #9aa8ba; }
         @media (max-width: 767px) {
             #admin-dashboard-section .admin-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
@@ -2201,12 +2226,14 @@
                 <nav class="admin-tabs" role="tablist" aria-label="Sezioni del pannello amministratore">
                     <button type="button" class="admin-tab active" data-tab="stato" role="tab" onclick="showAdminTab('stato')">
                         <i class="bi bi-speedometer2"></i><span>Stato</span><small>Collegamenti e allineamento</small>
+                        <span class="admin-tab-badge" id="admin-tab-badge-stato" hidden></span>
                     </button>
                     <button type="button" class="admin-tab" data-tab="strutture" role="tab" onclick="showAdminTab('strutture')">
                         <i class="bi bi-hospital"></i><span>Strutture</span><small>Visite, accessi e backup</small>
                     </button>
                     <button type="button" class="admin-tab" data-tab="account" role="tab" onclick="showAdminTab('account')">
                         <i class="bi bi-people"></i><span>Account</span><small>Richieste e nuovi utenti</small>
+                        <span class="admin-tab-badge" id="admin-tab-badge-account" hidden></span>
                     </button>
                     <button type="button" class="admin-tab" data-tab="sistema" role="tab" onclick="showAdminTab('sistema')">
                         <i class="bi bi-gear"></i><span>Sistema</span><small>Chiavi, codice e backup</small>
@@ -2409,7 +2436,8 @@
                     <div class="col-12">
                         <div id="admin-pw-requests-card" class="login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #f9a825;">
                             <h6 class="fw-bold mb-2">
-                                <i class="bi bi-key-fill me-1 text-warning"></i>Richieste Cambio Password
+                                <i class="bi bi-key-fill me-1 text-warning"></i>Richieste da gestire
+                                <span id="admin-pw-requests-count" class="badge bg-warning text-dark ms-2" hidden></span>
                             </h6>
                             <div id="admin-pw-requests-list"></div>
                         </div>
@@ -6603,6 +6631,7 @@
                     adminPwRequests[existingIndex] = { ...payload, receivedAt: adminPwRequests[existingIndex].receivedAt };
                 } else {
                     adminPwRequests.unshift({ ...payload, receivedAt: Date.now() });
+                showAdminNewRequestToast(payload);
                     recordAdminOperation(payload.role || '', payload.type === 'forgotten' ? 'Richiesta recupero password ricevuta' : 'Richiesta cambio password ricevuta', payload.username || '', 'In attesa di gestione', payload.reqId || null);
                 }
                 renderAdminPwRequests();
@@ -6611,7 +6640,35 @@
             }
         }
 
+        // Pallini e contatori: visibili anche quando l'admin è su un'altra scheda, così una
+        // richiesta o un avviso non passano inosservati.
+        function updateAdminTabBadges() {
+            const setBadge = (id, n, title) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.hidden = !n;
+                el.textContent = n || '';
+                el.title = title || '';
+            };
+            const pw = adminPwRequests.length;
+            setBadge('admin-tab-badge-account', pw, pw ? pw + (pw === 1 ? ' richiesta da gestire' : ' richieste da gestire') : '');
+            const warnings = document.querySelectorAll('#admin-facility-alerts li').length + adminGroupCodeRejectedRoles.size;
+            setBadge('admin-tab-badge-stato', warnings, warnings ? warnings + (warnings === 1 ? ' avviso da vedere' : ' avvisi da vedere') : '');
+            const pwCount = document.getElementById('admin-pw-requests-count');
+            if (pwCount) { pwCount.hidden = !pw; pwCount.textContent = pw || ''; }
+        }
+
+        // Avviso persistente per ogni nuova richiesta: resta finché non viene chiuso.
+        function showAdminNewRequestToast(req) {
+            const kind = req.type === 'forgotten' ? 'recupero password' : 'cambio password';
+            const who = escapeHtml(req.username || 'account sconosciuto');
+            showToast('<b>Nuova richiesta di ' + kind + '</b> per <code>' + who + '</code>. '
+                + '<button type="button" class="btn btn-sm btn-warning ms-1" onclick="showAdminTab(\'account\')">Vai ad Account</button>',
+                'warning', 0);
+        }
+
         function renderAdminPwRequests() {
+            updateAdminTabBadges();
             const card = document.getElementById('admin-pw-requests-card');
             const list = document.getElementById('admin-pw-requests-list');
             if (!card || !list) return;
@@ -6994,6 +7051,7 @@
                 countEl.className = 'badge ' + (alerts.length ? 'bg-warning text-dark' : 'bg-success');
                 countEl.textContent = alerts.length ? alerts.length + (alerts.length === 1 ? ' avviso' : ' avvisi') : 'Nessun avviso';
             }
+            updateAdminTabBadges();
             if (alertsEl) alertsEl.innerHTML = alerts.length
                 ? '<ul class="mb-0 ps-3">' + alerts.map(a => '<li>' + escapeHtml(a) + '</li>').join('') + '</ul>'
                 : '<span class="text-success"><i class="bi bi-check-circle me-1"></i>Nessun problema rilevato nei riepiloghi ricevuti.</span>';
@@ -7455,6 +7513,7 @@
         document.addEventListener('DOMContentLoaded', restoreAdminTab);
 
         async function renderAdminGroupCodeStatus() {
+            updateAdminTabBadges();
             const el = document.getElementById('admin-groupcode-status');
             if (!el) return;
             const c1 = adminControlState.struttura1 && adminControlState.struttura1.groupCode;
