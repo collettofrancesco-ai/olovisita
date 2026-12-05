@@ -2124,6 +2124,7 @@
                         cui
                         fai parte</p>
                 </div>
+                <div id="session-timeout-msg" class="alert alert-warning small py-2 mb-3 mx-auto" role="status" style="max-width:520px;display:none;"></div>
                 <div class="row g-4 justify-content-center">
                     <!-- Card Struttura 1 -->
                     <div class="col-sm-6">
@@ -4008,6 +4009,7 @@
                 video_placeholder_title: "Nessuna Videoconferenza Attiva",
                 video_placeholder_text: "La conferenza si avvierà quando una televisita viene accettata.",
                 card_session_title: "Stato Sessione",
+                session_timeout_msg: "Sessione chiusa automaticamente dopo 15 minuti di inattività. Accedi di nuovo per continuare.",
                 card_docs_title: "Documenti Clinici",
                 card_docs_sub: "Referti, consensi e allegati",
                 upload_title: "Carica documento",
@@ -4305,6 +4307,7 @@
                 video_placeholder_title: "Aucune Visioconférence Active",
                 video_placeholder_text: "La conférence démarrera dès qu'une télévisite sera acceptée.",
                 card_session_title: "État de la Session",
+                session_timeout_msg: "Session fermée automatiquement après 15 minutes d'inactivité. Reconnectez-vous pour continuer.",
                 card_docs_title: "Documents Cliniques",
                 card_docs_sub: "Rapports, consentements et pièces jointes",
                 upload_title: "Charger un document",
@@ -8824,6 +8827,8 @@ function pushBrowserNotif(title, body, tag) {
         // INTERAZIONE LOGIN STRUTTURE E PROFILI
         // ---------------------------------------------------------------------------
         function selectFacility(facilityId) {
+            const timeoutMsg = document.getElementById('session-timeout-msg');
+            if (timeoutMsg) timeoutMsg.style.display = 'none';
             activeFacilityId = facilityId;
             const facility = FACILITIES[facilityId];
 
@@ -9329,6 +9334,30 @@ function pushBrowserNotif(title, body, tag) {
 
             show('cpw-sent', true);
         }
+
+        // ---------------------------------------------------------------------------
+        // LOGOUT AUTOMATICO PER INATTIVITÀ (15 minuti dell'ultima attività del medico)
+        // ---------------------------------------------------------------------------
+        const INACTIVITY_LOGOUT_MS = 15 * 60 * 1000;
+        const INACTIVITY_CHECK_MS = 15 * 1000;
+        let lastUserActivityAt = Date.now();
+        let inactivityWatchActive = false;
+        ['pointerdown', 'mousemove', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(ev =>
+            document.addEventListener(ev, () => { lastUserActivityAt = Date.now(); }, { passive: true, capture: true }));
+
+        function checkInactivityLogout() {
+            if (!isDoctorAuthenticated) { inactivityWatchActive = false; return; }
+            // Primo controllo dopo l'accesso: il conteggio parte da lì, non dalla pagina di login ferma.
+            if (!inactivityWatchActive) { inactivityWatchActive = true; lastUserActivityAt = Date.now(); return; }
+            // Durante una videochiamata attiva non si esce: chi segue il video può restare fermo.
+            if (S.jitsiApi) { lastUserActivityAt = Date.now(); return; }
+            if (Date.now() - lastUserActivityAt < INACTIVITY_LOGOUT_MS) return;
+            inactivityWatchActive = false;
+            logout();
+            const msg = document.getElementById('session-timeout-msg');
+            if (msg) { msg.textContent = t('session_timeout_msg'); msg.style.display = 'block'; }
+        }
+        setInterval(checkInactivityLogout, INACTIVITY_CHECK_MS);
 
         function logout() {
             if (S.currentDoctor && S.currentDoctor.username) {
