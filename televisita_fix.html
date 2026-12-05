@@ -7335,7 +7335,7 @@
         function renderAdminUserManagement(role) {
             const el = document.getElementById('admin-users-' + role);
             if (!el) return;
-            const users = (FACILITIES[role] && FACILITIES[role].users) || [];
+            const users = sortUsersForLogin((FACILITIES[role] && FACILITIES[role].users) || []);
             const overrides = (adminControlState[role] && adminControlState[role].users) || {};
             if (users.length === 0) {
                 el.innerHTML = '<div class="text-muted small">Nessun utente configurato.</div>';
@@ -7450,7 +7450,7 @@
             const input = document.getElementById(`admin-newpw-${role}-${username}`);
             const newPw = input ? input.value.trim() : '';
             if (newPw.length < 8) { showToast('Password troppo corta (minimo 8 caratteri)', 'warning'); return; }
-            const users = (FACILITIES[role] && FACILITIES[role].users) || [];
+            const users = sortUsersForLogin((FACILITIES[role] && FACILITIES[role].users) || []);
             const u = users.find(x => x.username === username);
             if (!u) return;
             const overrides = (adminControlState[role] && adminControlState[role].users) || {};
@@ -7735,7 +7735,7 @@
             const select = document.getElementById('resetpw-user');
             if (!select || select.children.length > 0) return;
             ['struttura1', 'struttura2'].forEach(role => {
-                FACILITIES[role].users.forEach(u => {
+                sortUsersForLogin(FACILITIES[role].users).forEach(u => {
                     const opt = document.createElement('option');
                     opt.value = role + '|' + u.username;
                     opt.textContent = u.name + ' (' + FACILITIES[role].name + ')';
