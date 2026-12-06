@@ -23,7 +23,7 @@ ogni sezione spiega quale.
 | `Avvia_Server.command` | Apre la versione pubblica GitHub Pages con un doppio clic (uso non tecnico) |
 | `Dockerfile` / `.dockerignore` | Immagine nginx minima che serve `docs/` — per il deploy interno Olomedia |
 | `.github/workflows/deploy.yml` | CI/CD: test E2E → deploy GitHub Pages, **bloccante** se un test fallisce |
-| `tests/e2e/` | Suite Playwright — 74 test in 9 file, vedi §13 |
+| `tests/e2e/` | Suite Playwright — 79 test in 11 file, vedi §13 |
 | `tests/integration/` | Test MQTT reale isolato su topic casuali, dati sintetici e senza retain |
 | `manuale/` | Documentazione PDF/HTML: privacy GDPR (`Valutazione_Sicurezza_GDPR_Olovisita`), manuali utente IT/FR |
 | `TeleVisita_Admin/` | Strumenti dell'amministratore piattaforma, **fuori dal repo git** (contiene chiavi private) — vedi §13 |
@@ -343,7 +343,9 @@ punto debole ma non ancora coperto dal fix originale: `handleIncomingSync` (il d
 di OGNI evento MQTT/BroadcastChannel in arrivo — richieste urgenti, visite
 programmate/accettate/rifiutate/annullate, documenti condivisi) e
 `handleFacilityControlMessage` (scriveva `DOCTORS[S.role]` invece di
-`DOCTORS[activeFacilityId]`). Entrambi corretti (commit `0b70a0d`).
+`DOCTORS[activeFacilityId]`). `handleIncomingSync` corretto nel commit `0b70a0d`;
+`handleFacilityControlMessage` corretto il 07/12/2026 (override del profilo medico: aggiorna
+`DOCTORS[activeFacilityId]` e ridisegna solo se `S.role === activeFacilityId`).
 
 **Lezione**: il fix del 10/08 aveva sistemato i canali di PUBBLICAZIONE noti in quel
 momento, non c'era stata una ricerca sistematica di ogni uso di `S.role` in contesti
@@ -580,7 +582,7 @@ Playwright headless Chromium contro l'artefatto di produzione (`docs/`), servito
 `python3 -m http.server 4321` prima del run. **Il deploy è bloccato se anche un solo test
 fallisce.**
 
-### Suite E2E (74 test in 9 file)
+### Suite E2E (79 test in 11 file + `helpers.js`)
 
 | File | Test | Cosa verifica |
 |------|------|---------------|

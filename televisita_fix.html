@@ -5503,13 +5503,15 @@
                 if (myOverride && myOverride.active === false) {
                     showToast('Il tuo account è stato disattivato dall\'amministratore.', 'danger');
                     setTimeout(() => logout(), 1500);
-                } else if (myOverride && DOCTORS[S.role] &&
-                    ((myOverride.name && myOverride.name !== DOCTORS[S.role].name) || (myOverride.spec && myOverride.spec !== DOCTORS[S.role].spec))) {
+                } else if (myOverride && DOCTORS[activeFacilityId] &&
+                    ((myOverride.name && myOverride.name !== DOCTORS[activeFacilityId].name) || (myOverride.spec && myOverride.spec !== DOCTORS[activeFacilityId].spec))) {
                     // Profilo aggiornato dall'admin mentre si è già collegati: applica subito,
-                    // senza dover rifare il login (switchRole ri-renderizza badge/header da DOCTORS).
-                    if (myOverride.name) DOCTORS[S.role].name = myOverride.name;
-                    if (myOverride.spec) DOCTORS[S.role].spec = myOverride.spec;
-                    switchRole(S.role);
+                    // senza dover rifare il login. Si aggiorna la struttura AUTENTICATA
+                    // (activeFacilityId), non S.role, che in demo può mostrare l'altra struttura.
+                    if (myOverride.name) DOCTORS[activeFacilityId].name = myOverride.name;
+                    if (myOverride.spec) DOCTORS[activeFacilityId].spec = myOverride.spec;
+                    // Ridisegno l'intestazione solo se è quella mostrata: in demo non si cambia vista.
+                    if (S.role === activeFacilityId) switchRole(activeFacilityId);
                     showToast('Il tuo profilo è stato aggiornato dall\'amministratore.', 'success');
                 }
             } catch (err) {
