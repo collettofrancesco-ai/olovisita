@@ -8142,20 +8142,24 @@
                             const seen = message.toString();
                             if (JSON.parse(seen).ciphertext) rememberSelfBackupEnvelope(seen);
                         } catch (_) { }
-                        if (mqttColdStart) {
-                            try {
-                                const data = JSON.parse(message.toString());
-                                if (data.iv && data.ciphertext) {
-                                    decryptPayload(data, currentGroupCode).then(decrypted => {
-                                        if (!decrypted || decrypted.type !== 'self_backup') return;
+                        try {
+                            const data = JSON.parse(message.toString());
+                            if (data.iv && data.ciphertext) {
+                                decryptPayload(data, currentGroupCode).then(decrypted => {
+                                    if (!decrypted || decrypted.type !== 'self_backup') return;
+                                    if (mqttColdStart) {
                                         console.log('Ripristino stato completo dal self-backup retained');
                                         mqttColdStart = false;
                                         dismissSyncRestoreOverlay(false);
                                         if (decrypted.shared) handleIncomingSync(decrypted);
-                                    });
-                                }
-                            } catch (e) { console.error('Errore self-backup restore:', e); }
-                        }
+                                    } else {
+                                        // PC con stato già salvato: il backup della propria struttura non
+                                        // viene letto altrimenti. Aggiunge solo le visite mancanti.
+                                        addMissingVisitsFromSelfBackup(decrypted.shared);
+                                    }
+                                });
+                            }
+                        } catch (e) { console.error('Errore self-backup restore:', e); }
                         return;
                     }
 
@@ -8474,6 +8478,25 @@
 
         // Unisce due liste per id: l'elemento in arrivo sovrascrive quello locale con lo stesso id
         // (è la versione più recente), ma nulla che esiste solo in locale viene rimosso.
+        // Visite mancanti dal backup retained della PROPRIA struttura, per un PC che ha già uno stato
+        // salvato (il ripristino completo avviene solo al cold start). Serve quando una visita è stata
+        // creata mentre l'altra struttura era offline: senza questo, il PC non la vedrebbe mai.
+        // Regole: solo aggiunte. Mai sovrascritte le visite già presenti (anche se il backup ha uno
+        // stato diverso), mai rimosse, mai le demo (isDemo), mai le visite Centro di un'altra struttura.
+        function addMissingVisitsFromSelfBackup(shared) {
+            if (S.demoMode || !shared || !Array.isArray(shared.televisite)) return 0;
+            const localIds = new Set(S.televisite.map(tv => tv.id));
+            const missing = shared.televisite
+                .map(sanitizeImportedVisit)
+                .filter(tv => tv && !tv.isDemo && !localIds.has(tv.id))
+                .filter(tv => tv.visitMode !== 'centro' || tv.scheduledBy === activeFacilityId);
+            if (missing.length === 0) return 0;
+            S.televisite.unshift(...missing);
+            persistTvState(getSharedStateForStorage());
+            renderAll();
+            return missing.length;
+        }
+
         function mergeById(localList, incomingList) {
             const merged = (localList || []).slice();
             (incomingList || []).forEach(incomingItem => {
