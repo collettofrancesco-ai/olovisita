@@ -2508,13 +2508,21 @@
                                         <option value="struttura2">Ospedale Vincenzo Cervello</option>
                                     </select>
                                 </div>
-                                <div class="col-md-3">
+                                <div class="col-md-2">
                                     <label class="form-label small fw-semibold text-muted">Nome e Cognome</label>
                                     <input type="text" id="newuser-name" class="form-control form-control-sm" placeholder="Dr. Mario Rossi">
                                 </div>
                                 <div class="col-md-2">
                                     <label class="form-label small fw-semibold text-muted">Specializzazione</label>
                                     <input type="text" id="newuser-spec" class="form-control form-control-sm" placeholder="Cardiologia">
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small fw-semibold text-muted">Ruolo</label>
+                                    <select id="newuser-role" class="form-select form-select-sm">
+                                        <option value="Medico">Medico</option>
+                                        <option value="Biologo">Biologo/a</option>
+                                        <option value="Caposala">Caposala</option>
+                                    </select>
                                 </div>
                                 <div class="col-md-2">
                                     <label class="form-label small fw-semibold text-muted">Username</label>
@@ -7689,6 +7697,7 @@
             const facility = document.getElementById('newuser-facility').value;
             const name = document.getElementById('newuser-name').value.trim();
             const spec = document.getElementById('newuser-spec').value.trim();
+            const role = document.getElementById('newuser-role').value;
             let username = document.getElementById('newuser-username').value.trim();
             const password = document.getElementById('newuser-password').value;
 
@@ -7716,7 +7725,9 @@
             const passwordHash = await computeStoredPasswordHash(password, username);
             const fac = FACILITIES[facility];
 
-            const code = `{ username: '${username}', name: '${name.replace(/'/g, "\\'")}', spec: '${spec.replace(/'/g, "\\'")}', avatar: '${initials}', color: '${fac.color}', bg: '${fac.bg}', passwordHash: '${passwordHash}' },`;
+            // Il ruolo è sempre scritto nel codice (anche "Medico"), come negli account più recenti.
+            const roleField = role ? `role: '${role}', ` : '';
+            const code = `{ username: '${username}', name: '${name.replace(/'/g, "\\'")}', spec: '${spec.replace(/'/g, "\\'")}', ${roleField}avatar: '${initials}', color: '${fac.color}', bg: '${fac.bg}', passwordHash: '${passwordHash}' },`;
 
             document.getElementById('newuser-result-facility').textContent = facility;
             document.getElementById('newuser-code').value = code;
