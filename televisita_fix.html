@@ -11530,32 +11530,39 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
                 // falsa, proprio nel documento che certifica il consenso del paziente.
                 const relatedTv = S.televisite.find(t => t.id === d.tvId);
                 const realStatus = relatedTv ? relatedTv.consentStatus : 'non-inviato';
+                // Il modulo segue la lingua dell'interfaccia di chi lo apre (come il consenso
+                // inviato al paziente): con il francese tutto il testo, compresi stati ed etichette, è in francese.
+                const consentFr = currentLang === 'fr';
                 const statusInfo = realStatus === 'firmato'
-                    ? { icon: 'bi-patch-check-fill', cls: 'text-success', label: 'FIRMATO E APPROVATO', cert: `AUTH-OTP-OK (${d.at})` }
+                    ? { icon: 'bi-patch-check-fill', cls: 'text-success', label: consentFr ? 'SIGNÉ ET APPROUVÉ' : 'FIRMATO E APPROVATO', cert: `AUTH-OTP-OK (${d.at})` }
                     : realStatus === 'inviato'
-                        ? { icon: 'bi-hourglass-split', cls: 'text-warning', label: 'IN ATTESA DI FIRMA DEL PAZIENTE', cert: '—' }
-                        : { icon: 'bi-x-circle-fill', cls: 'text-danger', label: 'NON ANCORA INVIATO AL PAZIENTE', cert: '—' };
+                        ? { icon: 'bi-hourglass-split', cls: 'text-warning', label: consentFr ? 'EN ATTENTE DE LA SIGNATURE DU PATIENT' : 'IN ATTESA DI FIRMA DEL PAZIENTE', cert: '—' }
+                        : { icon: 'bi-x-circle-fill', cls: 'text-danger', label: consentFr ? 'PAS ENCORE ENVOYÉ AU PATIENT' : 'NON ANCORA INVIATO AL PAZIENTE', cert: '—' };
                 bodyHtml = `
                 <div class="h-100 d-flex align-items-start justify-content-center p-4" style="overflow-y:auto; background:#0f172a;">
                     <div class="bg-white p-4 shadow-sm rounded border" style="font-family:'Times New Roman', serif; color:#1e293b; max-width:720px; width:100%; font-size:0.88rem;">
                         <div class="text-center mb-3">
-                            <h5 class="fw-bold m-0" style="text-transform: uppercase; letter-spacing: 1px;">Modulo di Consenso Informato</h5>
-                            <small class="text-muted">Documento Sanitario Autenticato</small>
+                            <h5 class="fw-bold m-0" style="text-transform: uppercase; letter-spacing: 1px;">${currentLang === 'fr' ? 'Module de consentement éclairé' : 'Modulo di Consenso Informato'}</h5>
+                            <small class="text-muted">${currentLang === 'fr' ? 'Document médical authentifié' : 'Documento Sanitario Autenticato'}</small>
                         </div>
                         <hr class="my-2">
                         <p class="text-justify mb-2">
-                            Il sottoscritto <strong>${d.patient === 'Generico' ? 'Paziente Sottoscrittore' : escapeHtml(d.patient)}</strong>, acquisite le informazioni fornite dal personale medico in merito alle prestazioni sanitarie in regime di Telemedicina (Televisita), esprime esplicitamente il proprio consenso informato.
+                            ${currentLang === 'fr'
+                                ? `Le/la soussigné(e) <strong>${d.patient === 'Generico' ? 'Patient soussigné' : escapeHtml(d.patient)}</strong>, après avoir reçu les informations fournies par le personnel médical concernant les prestations de santé en régime de télémédecine (Télévisite), exprime explicitement son consentement éclairé.`
+                                : `Il sottoscritto <strong>${d.patient === 'Generico' ? 'Paziente Sottoscrittore' : escapeHtml(d.patient)}</strong>, acquisite le informazioni fornite dal personale medico in merito alle prestazioni sanitarie in regime di Telemedicina (Televisita), esprime esplicitamente il proprio consenso informato.`}
                         </p>
                         <p class="text-justify mb-3">
-                            Dichiara di comprendere le modalità di svolgimento tramite la piattaforma informatica sicura conforme al regolamento europeo GDPR, nonché i limiti intrinseci della televisita dovuti all'impossibilità di effettuare l'esame obiettivo diretto in presenza.
+                            ${currentLang === 'fr'
+                                ? `Déclare comprendre les modalités de déroulement par la plateforme informatique sécurisée, conforme au règlement européen RGPD, ainsi que les limites intrinsèques de la télévisite, dues à l'impossibilité d'effectuer l'examen clinique direct en présence.`
+                                : `Dichiara di comprendere le modalità di svolgimento tramite la piattaforma informatica sicura conforme al regolamento europeo GDPR, nonché i limiti intrinseci della televisita dovuti all'impossibilità di effettuare l'esame obiettivo diretto in presenza.`}
                         </p>
                         <div class="mt-3 p-3 rounded bg-light border">
                             <div class="d-flex align-items-center justify-content-between mb-1" style="font-size:0.75rem;">
-                                <span class="text-muted">Stato Sottoscrizione:</span>
+                                <span class="text-muted">${currentLang === 'fr' ? 'Statut de la signature :' : 'Stato Sottoscrizione:'}</span>
                                 <span class="fw-bold ${statusInfo.cls}"><i class="bi ${statusInfo.icon} me-1"></i>${statusInfo.label}</span>
                             </div>
                             <div class="d-flex align-items-center justify-content-between" style="font-size:0.75rem;">
-                                <span class="text-muted">Certificato OTP / Marca Temporale:</span>
+                                <span class="text-muted">${currentLang === 'fr' ? 'Certificat OTP / Horodatage :' : 'Certificato OTP / Marca Temporale:'}</span>
                                 <span class="font-monospace fw-bold text-secondary">${statusInfo.cert}</span>
                             </div>
                         </div>
