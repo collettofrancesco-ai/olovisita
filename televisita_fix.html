@@ -4114,6 +4114,7 @@
                 consent_status_label: "Consenso:",
                 consent_status_non_inviato: "Non inviato",
                 consent_status_inviato: "In attesa di firma",
+                consent_status_presunto: "Presunto (urgenza)",
                 consent_status_firmato: "Firmato",
                 btn_send_consent: "Invia Consenso",
                 btn_sign_consent: "Firma",
@@ -4412,6 +4413,7 @@
                 consent_status_label: "Consentement :",
                 consent_status_non_inviato: "Non envoyé",
                 consent_status_inviato: "En attente de signature",
+                consent_status_presunto: "Présumé (urgence)",
                 consent_status_firmato: "Signé",
                 btn_send_consent: "Envoyer Consentement",
                 btn_sign_consent: "Signer",
@@ -9754,7 +9756,9 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
                 statusText = t('consent_status_inviato');
             } else if (consentStatus === 'firmato') {
                 badgeClass = 'bg-success';
-                statusText = t('consent_status_firmato');
+                // Le visite urgenti hanno il consenso "firmato" per regime d'urgenza (art. 54 c.p.),
+                // senza nessuna firma del paziente: il badge deve dirlo, non mostrare "Firmato".
+                statusText = tv.type === 'urgente' ? t('consent_status_presunto') : t('consent_status_firmato');
             }
 
             let actionsHtml = '';
@@ -10934,6 +10938,7 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
         }
 
         let activeDocTab = 'current';
+        let lastDocContextTvId = null;
 
         function setDocTab(tab) {
             activeDocTab = tab;
@@ -11019,6 +11024,18 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             }
 
             populatePatientFilter();
+
+            // Quando si seleziona una visita, il filtro paziente delle schede Condivisi/Bozze si
+            // allinea al suo paziente: prima mostrava i documenti di tutti i pazienti, e un
+            // consenso di un altro paziente sembrava appartenere alla visita aperta. Si riallinea
+            // solo al cambio di visita, così il medico può ancora scegliere un altro paziente.
+            if (S.activeTvId !== lastDocContextTvId) {
+                lastDocContextTvId = S.activeTvId;
+                const pf = document.getElementById('doc-patient-filter');
+                if (pf && activePatient && Array.from(pf.options).some(opt => opt.value === activePatient)) {
+                    pf.value = activePatient;
+                }
+            }
 
             const patientFilterEl = document.getElementById('doc-patient-filter');
             if (patientFilterEl) {
