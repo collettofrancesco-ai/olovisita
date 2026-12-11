@@ -50,6 +50,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
     }
 
+    // pwreq/{topicId}_{struttura}_{username}: ultima richiesta di cambio/reset password, cifrata verso la chiave admin.
+    // Solo lettura per documento (l'admin conosce l'elenco dei medici): nessun elenco della collezione.
+    match /pwreq/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_struttura[12]_[a-z0-9.]{2,40}$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_struttura[12]_[a-z0-9.]{2,40}$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 200000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     // Tutto il resto: chiuso.
     match /{document=**} {
       allow read, write: if false;

@@ -258,6 +258,30 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(email).toEqual(['m.noto@villasofia.it', null, null]);
   });
 
+  test('Richieste password: il documento pwreq rispetta la regola per tutti i medici e viene scritto nel database', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const esito = await page.evaluate(async () => {
+      const regola = /^[a-f0-9]{8,64}_struttura[12]_[a-z0-9.]{2,40}$/;
+      const utenti = [];
+      Object.keys(FACILITIES).forEach(r => (FACILITIES[r].users || []).forEach(u => utenti.push([r, u.username])));
+      const scritti = [];
+      const originale = window.firestoreWrite;
+      window.firestoreWrite = async (col, id, enc) => { scritti.push([col, id, enc]); };
+      const ok = await savePwRequestToDb('struttura2', 'mnoto', { ciphertext: 'x' });
+      window.firestoreWrite = originale;
+      const id = await pwRequestDocId('struttura2', 'mnoto');
+      const fuori = [];
+      for (const [r, u] of utenti) { const d = await pwRequestDocId(r, u); if (!regola.test(d)) fuori.push(d); }
+      return { tutti: fuori.length === 0 && utenti.length > 0, fuori, ok, scritti, id, regola: regola.test(id) };
+    });
+    expect(esito.ok).toBe(true);
+    expect(esito.scritti[0][0]).toBe('pwreq');
+    expect(esito.scritti[0][1]).toBe(esito.id);
+    expect(esito.regola).toBe(true);
+    expect(esito.fuori).toEqual([]);
+    expect(esito.tutti).toBe(true);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {

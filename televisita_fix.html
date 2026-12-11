@@ -6151,6 +6151,8 @@
             renderAdminUserManagement('struttura1');
             renderAdminUserManagement('struttura2');
             loadPersistedAdminPw().forEach(e => handleAdminPwRequestMessage(e.raw, true));
+            pullPwRequestsFromDb();
+            if (!pwRequestPullTimer) pwRequestPullTimer = setInterval(pullPwRequestsFromDb, 5 * 60 * 1000);
             renderAdminOpsConfig('struttura1');
             renderAdminOpsConfig('struttura2');
             renderAdminSyncLog();
@@ -9867,12 +9869,14 @@ function pushBrowserNotif(title, body, tag) {
                 return;
             }
 
+            const dbOkForgot = await savePwRequestToDb(activeFacilityId, user.username, encrypted);
+            if (dbOkForgot) show('fpw-sent', true);
             // Connessione MQTT temporanea (mqttClient non ancora inizializzato al login)
             const broker = MQTT_BROKERS[0];
             const tempClient = mqtt.connect(broker.url, { clean: true, connectTimeout: 6000 });
             const timeout = setTimeout(() => {
                 try { tempClient.end(true); } catch (_) {}
-                show('fpw-error', true);
+                if (!dbOkForgot) show('fpw-error', true);
                 if (btn) btn.disabled = false;
             }, 8000);
 
@@ -9900,6 +9904,38 @@ function pushBrowserNotif(title, body, tag) {
             show('cpw-sent', false);
             document.getElementById('cpw-submit-btn').disabled = false;
             new bootstrap.Modal(document.getElementById('changePwModal')).show();
+        }
+
+        // Richieste di cambio/reset password salvate anche nel database (raccolta pwreq): un documento per medico,
+        // l'ultima richiesta sovrascrive la precedente. Cifrate ECIES verso la chiave dell'admin, quindi il
+        // database non le legge. Così la richiesta sopravvive anche se il pannello admin era chiuso, a
+        // differenza del solo messaggio MQTT retained, che il broker pubblico non garantisce di conservare.
+        const PW_REQUEST_COLLECTION = 'pwreq';
+        let pwRequestPullTimer = null;
+        async function pwRequestDocId(role, username) {
+            const topicId = await deriveTopicId(groupCodeForConnect());
+            return topicId + '_' + role + '_' + username;
+        }
+        async function savePwRequestToDb(role, username, encrypted) {
+            try {
+                await firestoreWrite(PW_REQUEST_COLLECTION, await pwRequestDocId(role, username), encrypted);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+        // Lato admin: il database non ha un elenco da leggere (regole: solo lettura per documento), quindi si
+        // chiede ogni medico noto. La deduplica per reqId è quella già usata per il canale MQTT.
+        async function pullPwRequestsFromDb() {
+            if (!isAdminViewMode() || !isSubtleCryptoSupported) return;
+            for (const role of Object.keys(FACILITIES)) {
+                for (const u of (FACILITIES[role].users || [])) {
+                    try {
+                        const enc = await firestoreRead(PW_REQUEST_COLLECTION, await pwRequestDocId(role, u.username));
+                        if (enc && enc.ciphertext) await handleAdminPwRequestMessage(JSON.stringify(enc), false);
+                    } catch (_) { }
+                }
+            }
         }
 
         async function submitPasswordChangeRequest() {
@@ -9952,17 +9988,11 @@ function pushBrowserNotif(title, body, tag) {
             const reqId = 'pwreq_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8);
 
             // Canale primario: MQTT cifrato ECIES → pannello admin
-            const mqttOk = await encryptForAdmin({ username: user.username, name: user.name, facility, role: activeFacilityId, code, passwordHash: newHash, reqId })
-                .then(encrypted => {
-                    if (encrypted && mqttClient && mqttClient.connected) {
-                        mqttClient.publish(ADMIN_PW_REQUEST_TOPIC, JSON.stringify(encrypted), { qos: 1, retain: true });
-                        return true;
-                    }
-                    return false;
-                })
-                .catch(() => false);
+            const encryptedReq = await encryptForAdmin({ username: user.username, name: user.name, facility, role: activeFacilityId, code, passwordHash: newHash, reqId }).catch(() => null);
+            const dbOk = encryptedReq ? await savePwRequestToDb(activeFacilityId, user.username, encryptedReq) : false;
+            const mqttOk = !!(encryptedReq && mqttClient && mqttClient.connected) && (mqttClient.publish(ADMIN_PW_REQUEST_TOPIC, JSON.stringify(encryptedReq), { qos: 1, retain: true }), true);
 
-            if (!mqttOk) {
+            if (!mqttOk && !dbOk) {
                 showErr(t('changepw_err_retry'));
                 document.getElementById('cpw-submit-btn').disabled = false;
                 return;

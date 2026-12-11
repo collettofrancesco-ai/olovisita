@@ -6,6 +6,9 @@ chiude il PC subito dopo. Il broker MQTT pubblico non conserva i messaggi retain
 sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
 
 ## Dati nel database
+- `pwreq/{topicId}_{struttura}_{username}`: l'ultima richiesta di cambio o reset password di un medico. È
+  cifrata con la chiave pubblica dell'amministratore: il database non la può leggere in chiaro. Le regole
+  permettono di leggere un documento solo se se ne conosce l'id, non di elencare la raccolta.
 - `ctl/{topicId}_{struttura}`: le modifiche di controllo dell'amministratore (attivazione account, nome
   e specializzazione, email dei medici, configurazione). Sono cifrate con il Codice Stanza e firmate
   ECDSA. Le strutture le leggono al login e ogni minuto.
