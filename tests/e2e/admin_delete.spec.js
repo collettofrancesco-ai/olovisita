@@ -155,6 +155,28 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.email).toEqual(['eB']);
   });
 
+  test('il pannello incorporato riceve la chiave di controllo dall app, in memoria, e ignora messaggi di altro tipo', async ({ page }) => {
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    await page.goto('/?admin=1&embedded=1');
+    const esito = await page.evaluate(async () => {
+      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      window.postMessage({ type: 'altro', key: kp.privateKey }, location.origin);
+      await new Promise(r => setTimeout(r, 100));
+      const prima = !!adminControlPrivateCryptoKey;
+      window.postMessage({ type: 'tv-sysadmin-control-key', key: kp.publicKey }, location.origin);
+      await new Promise(r => setTimeout(r, 100));
+      const conChiavePubblica = !!adminControlPrivateCryptoKey;
+      window.postMessage({ type: 'tv-sysadmin-control-key', key: kp.privateKey }, location.origin);
+      await new Promise(r => setTimeout(r, 100));
+      return { prima, conChiavePubblica, dopo: !!adminControlPrivateCryptoKey };
+    });
+    expect(esito.prima).toBe(false);
+    expect(esito.conChiavePubblica).toBe(false);
+    expect(esito.dopo).toBe(true);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {
