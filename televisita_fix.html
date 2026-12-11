@@ -8692,6 +8692,10 @@
                 + '<h5 class="fw-bold mb-0"><i class="bi bi-people me-2"></i>Gestione utenti</h5>'
                 + '<button class="btn btn-dark btn-sm" onclick="closeAdminUsersInApp()"><i class="bi bi-x-lg me-1"></i>Chiudi</button></div>'
                 + (adminControlPrivateCryptoKey ? '' : '<div class="alert alert-warning small">Per modificare gli utenti serve la chiave di controllo: inseriscila nel riquadro in basso a destra.</div>')
+                + '<div class="card p-3 mb-3"><div class="fw-semibold small mb-1">Email dei medici (per il recupero della password)</div>'
+                + '<div class="small text-muted mb-2">Una per riga: username spazio email. Le email viaggiano firmate e cifrate, non nel sorgente.</div>'
+                + '<textarea id="admin-email-bulk" class="form-control form-control-sm font-monospace mb-2" rows="5" placeholder="mnoto m.noto@villasofia.it"></textarea>'
+                + '<button class="btn btn-primary btn-sm" onclick="saveAdminUserEmails()"><i class="bi bi-envelope me-1"></i>Salva email</button></div>'
                 + '<div class="row g-3">'
                 + '<div class="col-md-6"><h6 class="fw-semibold">Centro Tunisia</h6><div id="app-users-host-struttura1"></div></div>'
                 + '<div class="col-md-6"><h6 class="fw-semibold">Ospedale Vincenzo Cervello</h6><div id="app-users-host-struttura2"></div></div>'
@@ -8709,6 +8713,29 @@
             if (!adminMqttClient || !adminMqttClient.connected) connectAdminMqtt(0);
             renderAdminUserManagement('struttura1');
             renderAdminUserManagement('struttura2');
+        }
+
+        async function saveAdminUserEmails() {
+            if (!adminControlPrivateCryptoKey) { showToast('Serve la chiave di controllo per salvare le email.', 'warning'); return; }
+            const righe = (document.getElementById('admin-email-bulk').value || '').split(/\n/).map(r => r.trim()).filter(Boolean);
+            const perRuolo = { struttura1: {}, struttura2: {} };
+            const scartate = [];
+            righe.forEach(r => {
+                const [username, email] = r.split(/[\s,;]+/);
+                const ruolo = ['struttura1', 'struttura2'].find(x => ((FACILITIES[x] && FACILITIES[x].users) || []).some(u => u.username === username));
+                if (!ruolo || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { scartate.push(username || r); return; }
+                perRuolo[ruolo][username] = email;
+            });
+            for (const ruolo of Object.keys(perRuolo)) {
+                const mappa = perRuolo[ruolo];
+                if (!Object.keys(mappa).length) continue;
+                const base = adminControlState[ruolo] || { users: {} };
+                const users = { ...(base.users || {}) };
+                Object.entries(mappa).forEach(([u, e]) => { users[u] = { ...(users[u] || {}), email: e }; });
+                await publishAdminControl(ruolo, { users });
+            }
+            const salvate = Object.values(perRuolo).reduce((n, m) => n + Object.keys(m).length, 0);
+            showToast('Email salvate: ' + salvate + (scartate.length ? ' — non valide: ' + scartate.join(', ') : ''), scartate.length ? 'warning' : 'success');
         }
 
         function closeAdminUsersInApp() {
@@ -9604,6 +9631,34 @@ function pushBrowserNotif(title, body, tag) {
             }
         }
 
+        // ---------- Firebase Authentication (transizione) ----------
+        // Il login prova prima la password in Firebase. Se non c'è ancora un account, o la password non
+        // coincide, resta valido il vecchio controllo. Quando il vecchio controllo riesce, l'account Firebase
+        // viene creato con la stessa password: ogni medico migra da solo, senza email. L'email sta nella
+        // busta firmata dell'admin (override utente), mai nel sorgente.
+        const FIREBASE_AUTH_URL = 'https://identitytoolkit.googleapis.com/v1/accounts:';
+        async function firebaseAuthCall(action, body) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 4000);
+            try {
+                const res = await fetch(FIREBASE_AUTH_URL + action + '?key=' + FIREBASE_WEB_API_KEY, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                    signal: ctrl.signal
+                });
+                return res.ok;
+            } catch (_) {
+                return false;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+        function doctorEmailFor(username) {
+            const ov = pendingLoginOverride && pendingLoginOverride.users && pendingLoginOverride.users[username];
+            return (ov && typeof ov.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ov.email)) ? ov.email : null;
+        }
+
         async function submitLoginInner() {
             if (isDoctorAuthenticated) return;
             const username = document.getElementById('user-select').value;
@@ -9638,7 +9693,12 @@ function pushBrowserNotif(title, body, tag) {
             const expectedHash = (override && override.passwordHash) ? override.passwordHash : (user ? user.passwordHash : null);
             const enteredHash = user ? await computeStoredPasswordHash(pwdEl.value, username) : null;
 
-            if (!user || accountDisabled || enteredHash !== expectedHash) {
+            const legacyOk = !!user && enteredHash === expectedHash;
+            const emailMedico = user ? doctorEmailFor(username) : null;
+            const pwdMigrazione = pwdEl.value;
+            const firebaseOk = !legacyOk && !!user && !accountDisabled && !!emailMedico
+                && await firebaseAuthCall('signInWithPassword', { email: emailMedico, password: pwdMigrazione, returnSecureToken: false });
+            if (!user || accountDisabled || !(legacyOk || firebaseOk)) {
                 att.count = (att.count || 0) + 1;
                 const delay = att.count >= 5 ? 30000 : att.count >= 3 ? 10000 : 0;
                 att.lockedUntil = delay > 0 ? now + delay : 0;
@@ -9661,6 +9721,9 @@ function pushBrowserNotif(title, body, tag) {
                 pwdEl.value = '';
                 pwdEl.focus();
                 return;
+            }
+            if (legacyOk && emailMedico) {
+                firebaseAuthCall('signUp', { email: emailMedico, password: pwdMigrazione, returnSecureToken: false });
             }
             _loginAttempts[attemptKey] = { count: 0, lockedUntil: 0 };
             persistLoginAttempts();
@@ -9731,6 +9794,19 @@ function pushBrowserNotif(title, body, tag) {
             const username = userSelect?.value;
             const user = username && activeFacilityId ? FACILITIES[activeFacilityId]?.users.find(u => u.username === username) : null;
             if (!user) return;
+
+            // Con un'email registrata il reset parte direttamente da Firebase, senza passare dall'amministratore.
+            await Promise.race([pullControlFromDb(activeFacilityId), new Promise(r => setTimeout(r, 1500))]);
+            const emailReset = doctorEmailFor(username);
+            if (emailReset) {
+                const btnReset = document.getElementById('fpw-submit-btn');
+                if (btnReset) btnReset.disabled = true;
+                show('fpw-error', false);
+                const inviato = await firebaseAuthCall('sendOobCode', { requestType: 'PASSWORD_RESET', email: emailReset });
+                show(inviato ? 'fpw-sent' : 'fpw-error', true);
+                if (btnReset && !inviato) btnReset.disabled = false;
+                return;
+            }
 
             const facility = DOCTORS[activeFacilityId]?.facility || activeFacilityId;
             const btn = document.getElementById('fpw-submit-btn');

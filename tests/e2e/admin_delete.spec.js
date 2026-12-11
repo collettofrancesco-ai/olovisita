@@ -226,6 +226,23 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.applicato).toBe(false);
   });
 
+  test('Firebase Auth: esito di accesso e email del medico dalla busta firmata, mai dal sorgente', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    await page.unroute('**/identitytoolkit.googleapis.com/**');
+    await page.route('**/identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 400, contentType: 'application/json', body: '{}' }));
+    const rifiutato = await page.evaluate(() => firebaseAuthCall('signInWithPassword', { email: 'a@b.it', password: 'x', returnSecureToken: false }));
+    await page.unroute('**/identitytoolkit.googleapis.com/**');
+    await page.route('**/identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+    const accettato = await page.evaluate(() => firebaseAuthCall('signInWithPassword', { email: 'a@b.it', password: 'x', returnSecureToken: false }));
+    const email = await page.evaluate(() => {
+      pendingLoginOverride = { users: { mnoto: { email: 'm.noto@villasofia.it' }, errato: { email: 'non-una-email' } } };
+      return [doctorEmailFor('mnoto'), doctorEmailFor('errato'), doctorEmailFor('nessuno')];
+    });
+    expect(rifiutato).toBe(false);
+    expect(accettato).toBe(true);
+    expect(email).toEqual(['m.noto@villasofia.it', null, null]);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {

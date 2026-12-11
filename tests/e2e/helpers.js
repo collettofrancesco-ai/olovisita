@@ -13,6 +13,7 @@ async function loginBypass(page, role = 'struttura1') {
   await page.route('**/*emailjs*/**', route => route.abort());
   await page.route('**/*.mqtt*/**', route => route.abort());
   await page.route('**/firestore.googleapis.com/**', route => route.abort());
+  await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
   // Nasconde l'overlay di login ed entra nel cruscotto come se il login fosse avvenuto.
   // isDoctorAuthenticated (non su window: è un "let" a livello di script, visibile come
   // identificatore libero nello stesso realm, non come proprietà di window) va impostato qui

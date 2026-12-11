@@ -3,12 +3,14 @@ const { test, expect } = require('@playwright/test');
 
 test.describe('Schermata di login', () => {
   test('mostra le card delle due strutture', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await expect(page.locator('#card-facility-s1')).toBeVisible();
     await expect(page.locator('#card-facility-s2')).toBeVisible();
   });
 
   test('selezionando struttura1 mostra il form password', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await page.click('#card-facility-s1');
     await expect(page.locator('#pwd-input')).toBeVisible();
@@ -16,12 +18,14 @@ test.describe('Schermata di login', () => {
   });
 
   test('selezionando struttura2 mostra il form password', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await page.click('#card-facility-s2');
     await expect(page.locator('#pwd-input')).toBeVisible();
   });
 
   test('password errata mostra messaggio di errore', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await page.click('#card-facility-s1');
     // Seleziona il primo utente reale dal select (index 0 è il placeholder vuoto)
@@ -40,6 +44,7 @@ test.describe('Schermata di login', () => {
   });
 
   test('il login overlay scompare dopo l\'accesso riuscito (bypass)', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await page.evaluate(() => {
       document.getElementById('login-overlay').style.display = 'none';
@@ -50,6 +55,7 @@ test.describe('Schermata di login', () => {
   });
 
   test('un Invio tardivo dopo l’accesso non registra un fallimento fantasma', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     const result = await page.evaluate(async () => {
       activeFacilityId = 'struttura1';

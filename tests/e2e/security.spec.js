@@ -48,6 +48,7 @@ test.describe('Isolamento visite Centro (getShared)', () => {
 
 test.describe('Guardia pre-login', () => {
   test('nessun dato paziente viene mai renderizzato prima di un login reale', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     // NIENTE loginBypass qui: la pagina resta sulla schermata di login, isDoctorAuthenticated
     // deve restare false. Inserisce dati direttamente nello stato e prova a forzare un render,
@@ -65,6 +66,7 @@ test.describe('Guardia pre-login', () => {
 
 test.describe('Rate limiting login', () => {
   test('dopo 3 tentativi falliti il login viene bloccato temporaneamente', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await page.click('#card-facility-s1');
     const options = page.locator('#user-select option');
@@ -113,6 +115,7 @@ test.describe('Cifratura a riposo (localStorage)', () => {
 
 test.describe('Rafforzamento hash password', () => {
   test('l\'hash della password non è un semplice SHA-256, ma una derivazione a più iterazioni', async ({ page }) => {
+    await page.route('**/identitytoolkit.googleapis.com/**', route => route.abort());
     await page.goto('/');
 
     const result = await page.evaluate(async () => {
