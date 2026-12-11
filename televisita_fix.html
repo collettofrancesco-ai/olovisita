@@ -5849,6 +5849,29 @@
         const adminPendingBackups = {};  // riassemblaggio blocchi in corso, per backupId
         let adminMqttClient = null;
         let adminPwRequests = [];
+
+        // Le richieste password restano nel pannello finché non vengono gestite (come le televisite),
+        // anche se il pannello si chiude e il broker non le conserva più. Si salva solo il messaggio
+        // già cifrato per l'admin, mai il contenuto in chiaro. Si toglie quando la richiesta viene
+        // applicata o chiusa come gestita.
+        const ADMIN_PW_PENDING_KEY = 'tv_admin_pw_pending';
+        function loadPersistedAdminPw() {
+            try { return JSON.parse(localStorage.getItem(ADMIN_PW_PENDING_KEY) || '[]'); } catch (_) { return []; }
+        }
+        function persistAdminPwRequest(reqId, raw) {
+            if (!reqId) return;
+            try {
+                const list = loadPersistedAdminPw().filter(e => e.reqId !== reqId);
+                list.unshift({ reqId, raw });
+                localStorage.setItem(ADMIN_PW_PENDING_KEY, JSON.stringify(list.slice(0, 50)));
+            } catch (_) { }
+        }
+        function forgetPersistedAdminPw(reqId) {
+            if (!reqId) return;
+            try {
+                localStorage.setItem(ADMIN_PW_PENDING_KEY, JSON.stringify(loadPersistedAdminPw().filter(e => e.reqId !== reqId)));
+            } catch (_) { }
+        }
         let adminPrivateCryptoKey = null;
         let adminHealthCheck = null;
         const ADMIN_OPERATIONS_KEY = 'tv_admin_operations_log_v1';
@@ -6097,6 +6120,7 @@
             renderAdminAuditLog('struttura2');
             renderAdminUserManagement('struttura1');
             renderAdminUserManagement('struttura2');
+            loadPersistedAdminPw().forEach(e => handleAdminPwRequestMessage(e.raw, true));
             renderAdminOpsConfig('struttura1');
             renderAdminOpsConfig('struttura2');
             renderAdminSyncLog();
@@ -6639,7 +6663,7 @@
             }
         }
 
-        async function handleAdminPwRequestMessage(message) {
+        async function handleAdminPwRequestMessage(message, replay = false) {
             try {
                 const raw = message.toString();
                 if (!raw) return; // payload vuoto = cancellazione del retained
@@ -6662,18 +6686,23 @@
                 // identiche nella lista a ogni riconnessione. reqId manca solo per richieste
                 // pubblicate da PRIMA di questa correzione: in quel caso resta il comportamento
                 // precedente (nessuna deduplica possibile senza un identificativo).
+                persistAdminPwRequest(payload.reqId, message.toString());
                 const existingIndex = payload.reqId ? adminPwRequests.findIndex(r => r.reqId === payload.reqId) : -1;
                 if (existingIndex !== -1) {
                     adminPwRequests[existingIndex] = { ...payload, receivedAt: adminPwRequests[existingIndex].receivedAt };
                 } else {
                     adminPwRequests.unshift({ ...payload, receivedAt: Date.now() });
-                showAdminNewRequestToast(payload);
-                    // Notifica del sistema: arriva anche con la scheda dell'admin in secondo piano.
-                    // Il tag per richiesta evita doppioni se la stessa richiesta torna al riconnettersi.
-                    pushBrowserNotif('🔑 Richiesta password da gestire',
-                        `${payload.type === 'forgotten' ? 'Recupero' : 'Cambio'} password per ${payload.username || 'account sconosciuto'}`,
-                        'admin_pw_' + (payload.reqId || Date.now()));
-                    recordAdminOperation(payload.role || '', payload.type === 'forgotten' ? 'Richiesta recupero password ricevuta' : 'Richiesta cambio password ricevuta', payload.username || '', 'In attesa di gestione', payload.reqId || null);
+                    // All'apertura del pannello le richieste ancora da gestire vengono ricaricate
+                    // senza avvisi né notifiche: quelli sono per le richieste nuove.
+                    if (!replay) {
+                        showAdminNewRequestToast(payload);
+                        // Notifica del sistema: arriva anche con la scheda dell'admin in secondo piano.
+                        // Il tag per richiesta evita doppioni se la stessa richiesta torna al riconnettersi.
+                        pushBrowserNotif('🔑 Richiesta password da gestire',
+                            `${payload.type === 'forgotten' ? 'Recupero' : 'Cambio'} password per ${payload.username || 'account sconosciuto'}`,
+                            'admin_pw_' + (payload.reqId || Date.now()));
+                        recordAdminOperation(payload.role || '', payload.type === 'forgotten' ? 'Richiesta recupero password ricevuta' : 'Richiesta cambio password ricevuta', payload.username || '', 'In attesa di gestione', payload.reqId || null);
+                    }
                 }
                 renderAdminPwRequests();
             } catch (err) {
@@ -6766,6 +6795,7 @@
             const req = adminPwRequests[index];
             if (!req) return;
             recordAdminOperation(req.role || '', 'Richiesta password chiusa come gestita', req.username || '', 'Chiusura registrata nel pannello');
+            forgetPersistedAdminPw(req.reqId);
             adminPwRequests.splice(index, 1);
             renderAdminPwRequests();
             if (adminMqttClient && adminMqttClient.connected) adminMqttClient.publish(ADMIN_PW_REQUEST_TOPIC, '', { qos: 1, retain: true });
@@ -6806,6 +6836,7 @@
             const hash = await computeStoredPasswordHash(newPw, req.username);
             const ok = await applyAdminPasswordOverride(req.role, req.username, hash);
             if (ok) {
+                forgetPersistedAdminPw(adminPwRequests[index]?.reqId);
                 adminPwRequests.splice(index, 1);
                 renderAdminPwRequests();
                 if (adminMqttClient && adminMqttClient.connected) adminMqttClient.publish(ADMIN_PW_REQUEST_TOPIC, '', { qos: 1, retain: true });
@@ -6822,6 +6853,7 @@
             if (!req.role || !req.passwordHash) { showToast('Richiesta troppo vecchia: mancano dei dati, usa "Copia codice".', 'warning'); return; }
             const ok = await applyAdminPasswordOverride(req.role, req.username, req.passwordHash);
             if (ok) {
+                forgetPersistedAdminPw(adminPwRequests[index]?.reqId);
                 adminPwRequests.splice(index, 1);
                 renderAdminPwRequests();
                 if (adminMqttClient && adminMqttClient.connected) adminMqttClient.publish(ADMIN_PW_REQUEST_TOPIC, '', { qos: 1, retain: true });
