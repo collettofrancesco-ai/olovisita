@@ -61,6 +61,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
     }
 
+    // consent/{topicId}_{tvId}: conferme di consenso del paziente (OTP e firma), cifrate con la chiave della visita.
+    // Scritte dalla pagina pubblica del paziente, lette dal medico. Nessun elenco della collezione.
+    match /consent/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_TV[0-9]{6,20}$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_TV[0-9]{6,20}$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 20000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     // Tutto il resto: chiuso.
     match /{document=**} {
       allow read, write: if false;

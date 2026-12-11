@@ -8549,6 +8549,23 @@
             await publishOutbox();
             await pullOutboxFromOther();
             await pullAcksFromOther();
+            await pullConsentsFromDb();
+        }
+        // Consensi firmati o con OTP dal paziente, letti dal database per le visite ancora in attesa. Se il broker
+        // non ha consegnato la conferma, la firma resta comunque registrata qui. Solo le visite Network: le Centro
+        // non escono mai dal dispositivo.
+        async function pullConsentsFromDb() {
+            if (!currentTopicId) return;
+            const inAttesa = S.televisite.filter(tv => tv.id && tv.visitMode !== 'centro' && tv.consentStatus !== 'firmato' && /^TV[0-9]{6,20}$/.test(tv.id));
+            for (const tv of inAttesa) {
+                try {
+                    const env = await firestoreRead(CONSENT_DB_COLLECTION, currentTopicId + '_' + tv.id);
+                    if (!env || !env.iv || !env.ciphertext) continue;
+                    const secret = await derivePatientVisitSecret(tv.id);
+                    const dec = await decryptPayload(env, secret);
+                    if (dec && dec.type === 'consent_event') handleIncomingSync(dec);
+                } catch (_) { }
+            }
         }
         // Controllo periodico: copre il caso in cui l'altra struttura si collega dopo di noi.
         function startOutboxPolling() {
@@ -11536,6 +11553,17 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
         function consentConfirmTopicSuffix(tvId) {
             return '/consent/' + tvId;
         }
+        // Conferme di consenso anche nel database (raccolta consent, un documento per visita, cifrato con la
+        // chiave della visita). Il paziente scrive in entrambi i canali: il medico le legge da qui se il broker
+        // non le ha consegnate. Gli eventi sono idempotenti: rielaborarli non cambia lo stato.
+        const CONSENT_DB_COLLECTION = 'consent';
+        async function saveConsentToDb(topicId, tvId, envelope) {
+            try {
+                await firestoreWrite(CONSENT_DB_COLLECTION, topicId + '_' + tvId, envelope);
+            } catch (err) {
+                console.warn('Conferma consenso non salvata nel database:', err);
+            }
+        }
 
         async function patientAcceptConsent() {
             const ctx = patientConsentCtx;
@@ -11557,11 +11585,9 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             try {
                 const encrypted = await encryptPayload({ type: 'consent_event', tvId: ctx.tvId, otp: otp }, ctx.vkey);
                 if (encrypted) {
-                    await publishPatientMqttMessage(
-                        ctx.topicId,
-                        { sender: 'patient', iv: encrypted.iv, ciphertext: encrypted.ciphertext },
-                        { topicSuffix: consentConfirmTopicSuffix(ctx.tvId), retain: true }
-                    );
+                    const envConsent = { sender: 'patient', iv: encrypted.iv, ciphertext: encrypted.ciphertext };
+                    await publishPatientMqttMessage(ctx.topicId, envConsent, { topicSuffix: consentConfirmTopicSuffix(ctx.tvId), retain: true });
+                    await saveConsentToDb(ctx.topicId, ctx.tvId, envConsent);
                 }
             } catch (err) {
                 console.error('Errore notifica MQTT dalla vista paziente:', err);
@@ -11603,11 +11629,9 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             try {
                 const encrypted = await encryptPayload({ type: 'consent_event', action: 'sign', tvId: ctx.tvId, otp: ctx.otp }, ctx.vkey);
                 if (encrypted) {
-                    await publishPatientMqttMessage(
-                        ctx.topicId,
-                        { sender: 'patient', iv: encrypted.iv, ciphertext: encrypted.ciphertext },
-                        { topicSuffix: consentConfirmTopicSuffix(ctx.tvId), retain: true }
-                    );
+                    const envConsent = { sender: 'patient', iv: encrypted.iv, ciphertext: encrypted.ciphertext };
+                    await publishPatientMqttMessage(ctx.topicId, envConsent, { topicSuffix: consentConfirmTopicSuffix(ctx.tvId), retain: true });
+                    await saveConsentToDb(ctx.topicId, ctx.tvId, envConsent);
                 }
             } catch (err) {
                 console.error('Errore notifica MQTT di firma dalla vista paziente:', err);
