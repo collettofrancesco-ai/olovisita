@@ -279,6 +279,25 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.dopo).toBe(true);
   });
 
+  test('Richiesta password gestita: non torna in lista, una nuova richiesta sì', async ({ page }) => {
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    await page.goto('/');
+    const esito = await page.evaluate(() => {
+      localStorage.removeItem('tv_admin_pw_handled');
+      persistAdminPwRequest('pwreq_gestita_1', '{}');
+      forgetPersistedAdminPw('pwreq_gestita_1');
+      const dopoChiusura = isPwRequestHandled('pwreq_gestita_1');
+      const nuova = isPwRequestHandled('pwreq_nuova_2');
+      const inPending = loadPersistedAdminPw().some(e => e.reqId === 'pwreq_gestita_1');
+      return { dopoChiusura, nuova, inPending };
+    });
+    expect(esito.dopoChiusura).toBe(true);
+    expect(esito.nuova).toBe(false);
+    expect(esito.inPending).toBe(false);
+  });
+
   test('Richieste password: il documento pwreq rispetta la regola per tutti i medici e viene scritto nel database', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const esito = await page.evaluate(async () => {

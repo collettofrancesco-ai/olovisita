@@ -5896,10 +5896,20 @@
                 localStorage.setItem(ADMIN_PW_PENDING_KEY, JSON.stringify(list.slice(0, 50)));
             } catch (_) { }
         }
+        // Richieste già gestite: il documento nel database e il retained MQTT restano disponibili, quindi senza
+        // questo elenco una richiesta chiusa tornerebbe in lista al controllo successivo.
+        const ADMIN_PW_HANDLED_KEY = 'tv_admin_pw_handled';
+        function loadHandledPwIds() {
+            try { return JSON.parse(localStorage.getItem(ADMIN_PW_HANDLED_KEY) || '[]'); } catch (_) { return []; }
+        }
+        function isPwRequestHandled(reqId) {
+            return !!reqId && loadHandledPwIds().includes(reqId);
+        }
         function forgetPersistedAdminPw(reqId) {
             if (!reqId) return;
             try {
                 localStorage.setItem(ADMIN_PW_PENDING_KEY, JSON.stringify(loadPersistedAdminPw().filter(e => e.reqId !== reqId)));
+                localStorage.setItem(ADMIN_PW_HANDLED_KEY, JSON.stringify([reqId, ...loadHandledPwIds().filter(id => id !== reqId)].slice(0, 300)));
             } catch (_) { }
         }
         let adminPrivateCryptoKey = null;
@@ -6722,6 +6732,8 @@
                 // identiche nella lista a ogni riconnessione. reqId manca solo per richieste
                 // pubblicate da PRIMA di questa correzione: in quel caso resta il comportamento
                 // precedente (nessuna deduplica possibile senza un identificativo).
+                // Già gestita: non va rimessa in lista da una rilettura (retained MQTT o database).
+                if (isPwRequestHandled(payload.reqId)) return;
                 persistAdminPwRequest(payload.reqId, message.toString());
                 const existingIndex = payload.reqId ? adminPwRequests.findIndex(r => r.reqId === payload.reqId) : -1;
                 if (existingIndex !== -1) {
