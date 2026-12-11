@@ -8594,17 +8594,30 @@
         // in questa scheda. Prima di accettarla si verifica che sia quella vera: si firma un messaggio di
         // prova e lo si controlla con la chiave pubblica nel sorgente. Non viene salvata: si perde al
         // ricaricamento della pagina e al logout.
+        // Riquadro sempre raggiungibile (in basso a destra), anche con il medico già connesso.
         function mountSysAdminLoginBox() {
-            const overlay = document.getElementById('login-overlay');
-            if (!overlay || document.getElementById('sysadmin-box')) return;
-            const box = document.createElement('div');
-            box.id = 'sysadmin-box';
-            box.style.cssText = 'max-width:700px;width:100%;margin:0 auto 1.5rem auto;padding:0 1.5rem;';
-            box.innerHTML = '<details class="small text-muted"><summary>Accesso amministratore di sistema</summary>'
+            let box = document.getElementById('sysadmin-box');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'sysadmin-box';
+                box.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2000;max-width:340px;background:#fff;border:1px solid #dee2e6;border-radius:8px;padding:8px 10px;box-shadow:0 2px 8px rgba(0,0,0,.12);font-size:.8rem;';
+                document.body.appendChild(box);
+            }
+            if (adminControlPrivateCryptoKey) {
+                box.innerHTML = '<span class="text-success fw-semibold"><i class="bi bi-shield-check me-1"></i>Accesso amministratore attivo</span>'
+                    + ' <button class="btn btn-link btn-sm p-0 ms-2" onclick="sysAdminLogout()">Esci</button>';
+                return;
+            }
+            box.innerHTML = '<details><summary class="text-muted">Accesso amministratore di sistema</summary>'
                 + '<div class="mt-2"><textarea id="sysadmin-key-input" class="form-control form-control-sm font-monospace mb-2" rows="3" placeholder="Incolla la chiave privata di controllo (JSON)" autocomplete="off"></textarea>'
                 + '<button class="btn btn-outline-secondary btn-sm" onclick="sysAdminLogin()">Accedi come amministratore</button>'
-                + '<span id="sysadmin-key-error" class="text-danger ms-2"></span></div></details>';
-            overlay.appendChild(box);
+                + '<div id="sysadmin-key-error" class="text-danger mt-1"></div></div></details>';
+        }
+
+        function sysAdminLogout() {
+            adminControlPrivateCryptoKey = null;
+            mountSysAdminLoginBox();
+            renderAll();
         }
 
         async function sysAdminLogin() {
@@ -8623,6 +8636,7 @@
                 if (!ok) throw new Error('chiave non corrispondente');
                 adminControlPrivateCryptoKey = priv;
                 if (input) input.value = '';
+                mountSysAdminLoginBox();
                 renderAll();
                 showToast('Accesso amministratore attivo in questa scheda.', 'success');
             } catch (_) {
@@ -9735,6 +9749,7 @@ function pushBrowserNotif(title, body, tag) {
 
         function logout() {
             adminControlPrivateCryptoKey = null; // l'accesso amministratore dura solo finché la scheda è aperta e non si esce
+            mountSysAdminLoginBox();
             if (S.currentDoctor && S.currentDoctor.username) {
                 recordAuditEvent(S.currentDoctor.username, S.currentDoctor.name, 'logout');
             }
