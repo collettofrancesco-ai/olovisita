@@ -6668,6 +6668,11 @@
                 } else {
                     adminPwRequests.unshift({ ...payload, receivedAt: Date.now() });
                 showAdminNewRequestToast(payload);
+                    // Notifica del sistema: arriva anche con la scheda dell'admin in secondo piano.
+                    // Il tag per richiesta evita doppioni se la stessa richiesta torna al riconnettersi.
+                    pushBrowserNotif('🔑 Richiesta password da gestire',
+                        `${payload.type === 'forgotten' ? 'Recupero' : 'Cambio'} password per ${payload.username || 'account sconosciuto'}`,
+                        'admin_pw_' + (payload.reqId || Date.now()));
                     recordAdminOperation(payload.role || '', payload.type === 'forgotten' ? 'Richiesta recupero password ricevuta' : 'Richiesta cambio password ricevuta', payload.username || '', 'In attesa di gestione', payload.reqId || null);
                 }
                 renderAdminPwRequests();
@@ -7761,6 +7766,9 @@
                 if (cachedAdminGroupCode) currentGroupCode = cachedAdminGroupCode;
             } catch (_) { }
             populateResetPasswordSelect();
+            // Permesso per le notifiche di sistema sulle richieste password (il banner compare solo
+            // se il browser non ha ancora deciso: una volta concesso o negato, non ricompare).
+            requestBrowserNotifPermission();
             const jwk = getStoredAdminPrivateKeyJwk();
             if (jwk) {
                 startAdminView(jwk);
