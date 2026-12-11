@@ -1,0 +1,36 @@
+rules_version = '2';
+
+// Coda delle visite programmate (outbox) di Olovisita.
+// Nessun login: il client accede solo ai documenti il cui percorso contiene l'ID del topic,
+// derivato dal Codice Stanza (SHA-256). Senza il codice non si conosce il percorso.
+// Il contenuto è cifrato AES-GCM con il Codice Stanza: il database non vede il dato in chiaro.
+// Non esiste lettura di intere collezioni (nessun "list") e nessuna cancellazione.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // outbox/{topicId}_{struttura}: visite programmate da una struttura, cifrate.
+    match /outbox/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 200000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    // ack/{topicId}_{struttura}: conferme di ricezione, cifrate, scritte dal ricevente.
+    match /ack/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 200000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    // Tutto il resto: chiuso.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

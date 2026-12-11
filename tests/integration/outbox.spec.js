@@ -1,0 +1,69 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+
+// Coda delle visite programmate su Firestore, contro il database reale.
+// Il percorso dei documenti dipende da un Codice Stanza casuale di questa sola esecuzione, quindi
+// non tocca dati di produzione. I dati sono sintetici e cifrati; i documenti non si possono cancellare
+// (le regole non lo consentono), restano pochi byte per esecuzione.
+//
+// Scenario: Palermo (struttura2) programma una visita e pubblica la coda. Tunisi (struttura1) la legge
+// e la riceve, poi conferma. Palermo legge la conferma e toglie la visita dalla sua coda.
+
+async function apriStruttura(browser, role, code) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.evaluate(async ({ role, code }) => {
+    document.getElementById('login-overlay').style.display = 'none';
+    S.role = role;
+    activeFacilityId = role;
+    isDoctorAuthenticated = true;
+    currentGroupCode = code;
+    cachedCryptoKey = null;
+    currentTopicId = await deriveTopicId(code);
+    renderAll();
+  }, { role, code });
+  return { context, page };
+}
+
+test('una visita programmata da Struttura 2 arriva a Struttura 1 via Firestore, e la coda si svuota dopo la conferma', async ({ browser }) => {
+  test.setTimeout(120000);
+  const runId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const code = `outbox-e2e-${runId}-${Math.random().toString(36).slice(2)}`;
+  const idVisita = 'tv_outbox_' + runId.replace(/[^A-Za-z0-9_]/g, '');
+  const paziente = 'Paziente Prova ' + runId.slice(-6);
+
+  const palermo = await apriStruttura(browser, 'struttura2', code);
+  const tunisi = await apriStruttura(browser, 'struttura1', code);
+  try {
+    // 1) Palermo programma la visita e pubblica la coda su Firestore.
+    await palermo.page.evaluate(({ idVisita, paziente }) => {
+      S.televisite.unshift({
+        id: idVisita, patient: paziente, date: '2026-12-20', time: '10:30', status: 'programmata',
+        visitMode: 'network', scheduledBy: 'struttura2', type: 'programmata', createdByName: 'Test'
+      });
+      return publishOutbox();
+    }, { idVisita, paziente });
+
+    // Il documento sul database è cifrato: il nome del paziente non deve comparire in chiaro.
+    const grezzo = await palermo.page.evaluate(() => firestoreRead('outbox', outboxDocId('struttura2')));
+    expect(grezzo).not.toBeNull();
+    expect(JSON.stringify(grezzo)).not.toContain(paziente);
+    expect(JSON.stringify(grezzo)).not.toContain(idVisita);
+
+    // 2) Tunisi legge la coda di Palermo: la visita deve comparire.
+    await tunisi.page.evaluate(() => pullOutboxFromOther());
+    const trovata = await tunisi.page.evaluate(id => S.televisite.some(tv => tv.id === id), idVisita);
+    expect(trovata).toBe(true);
+
+    // 3) Palermo legge la conferma di Tunisi: la visita esce dalla coda.
+    await palermo.page.evaluate(() => pullAcksFromOther());
+    const confermata = await palermo.page.evaluate(id => loadOutboxAcked().has(id), idVisita);
+    expect(confermata).toBe(true);
+    const inCoda = await palermo.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
+    expect(inCoda).toBe(false);
+  } finally {
+    await palermo.context.close();
+    await tunisi.context.close();
+  }
+});

@@ -8071,6 +8071,10 @@
                     mqttClient.subscribe(topic + '/selfbackup/' + activeFacilityId, { qos: 1 });
                     // Sottoscrizione ai chunk documenti del selfbackup (privati per struttura)
                     mqttClient.subscribe(topic + '/selfbackup/' + activeFacilityId + '/doc', { qos: 1 });
+                    // Coda visite su Firestore (non sul broker): al collegamento leggo quella dell'altra struttura
+                    // e rimetto in coda le mie non confermate.
+                    setTimeout(outboxSync, 2000);
+                    startOutboxPolling();
                     // Se non siamo in cold start (PC abituale che si riconnette), spingi i doc
                     // al nuovo PC già connesso — dopo 2s per dare tempo a MQTT di stabilizzarsi.
                     if (!mqttColdStart) setTimeout(() => pushDocsSelfBackup(), 2000);
@@ -8227,6 +8231,14 @@
                                             console.log('Replying to state request from:', data.sender);
                                             syncState({ kind: 'state_share' });
                                         }
+                                    } else if (decrypted.type === 'outbox_ack') {
+                                        // L'altra struttura ha ricevuto queste visite: tolte dalla coda.
+                                        if (decrypted.to === activeFacilityId && Array.isArray(decrypted.ids)) {
+                                            const acked = loadOutboxAcked();
+                                            decrypted.ids.forEach(id => acked.add(id));
+                                            saveOutboxAcked(acked);
+                                            publishOutbox();
+                                        }
                                     } else {
                                         handleIncomingSync(decrypted);
                                     }
@@ -8307,6 +8319,141 @@
         // retain:true. Solo questa struttura si iscrive al proprio subtopic: l'altra non lo
         // vede. In caso di cache svuotata, il broker riconsegna questo retained al login e
         // la struttura recupera tutto il suo stato, incluse le visite Centro.
+        // ---------------------------------------------------------------------------
+        // CODA DELLE VISITE PROGRAMMATE (outbox)
+        // Una visita Network programmata resta in coda, su un topic retained della propria struttura,
+        // finché l'altra struttura non conferma di averla ricevuta. Ogni volta che la struttura si
+        // ricollega rimette in coda le visite non confermate: così la visita arriva anche se chi l'ha
+        // programmata ha chiuso il PC subito dopo. Le visite Centro non escono mai dal dispositivo.
+        // Il ricevente aggiunge solo le visite che non ha già (come addMissingVisitsFromSelfBackup):
+        // non sovrascrive mai lo stato locale, e risponde con una conferma. La conferma è idempotente:
+        // se si perde, la visita viene riproposta e confermata di nuovo.
+        // ---------------------------------------------------------------------------
+        function otherFacilityId() { return activeFacilityId === 'struttura1' ? 'struttura2' : 'struttura1'; }
+        function outboxAckedKey() { return 'tv_outbox_acked_' + activeFacilityId; }
+        function loadOutboxAcked() {
+            try { return new Set(JSON.parse(localStorage.getItem(outboxAckedKey()) || '[]')); } catch (_) { return new Set(); }
+        }
+        function saveOutboxAcked(set) {
+            try { localStorage.setItem(outboxAckedKey(), JSON.stringify([...set].slice(-500))); } catch (_) { }
+        }
+        function outboxVisits() {
+            const acked = loadOutboxAcked();
+            return S.televisite
+                .filter(tv => tv.visitMode !== 'centro' && !tv.isDemo && tv.scheduledBy === activeFacilityId && !acked.has(tv.id))
+                .map(tv => ({ ...tv }));
+        }
+        // La coda NON passa più dal broker MQTT: il broker pubblico non restituisce i messaggi retained,
+        // quindi una visita programmata sparirebbe se chi l'ha creata chiude il PC. La coda sta su
+        // Firestore (progetto "olovisita", Francoforte), in due collezioni:
+        //   outbox/{topicId}_{struttura}: le visite non ancora confermate, cifrate con il Codice Stanza;
+        //   ack/{topicId}_{struttura}: le conferme di ricezione scritte dal ricevente, cifrate.
+        // Le regole (firebase/firestore.rules) permettono solo leggere un documento per percorso e
+        // scriverlo: niente elenco di collezioni, niente cancellazioni. Il percorso dipende dal topicId.
+        const FIREBASE_PROJECT_ID = 'olovisita';
+        // Chiave web pubblica del progetto Firebase: identifica il progetto, non è un segreto.
+        // La protezione sta nelle regole sul database.
+        const FIREBASE_WEB_API_KEY = 'AIzaSyAi5vdBEnJwaqq8PAR_VUEECv1xnd_hVUE';
+        const FIRESTORE_DOCS_URL = 'https://firestore.googleapis.com/v1/projects/' + FIREBASE_PROJECT_ID + '/databases/(default)/documents/';
+        let lastOutboxPublishedJson = null;
+        let lastOutboxAckJson = null;
+        let lastOutboxAckAt = 0;
+        let outboxPollTimer = null;
+        const OUTBOX_POLL_MS = 60000;
+        function outboxDocId(facility) { return currentTopicId + '_' + facility; }
+        function outboxCanRun() { return !S.demoMode && !!currentTopicId && !!currentGroupCode && isSubtleCryptoSupported; }
+        function firestoreUrl(collection, docId) { return FIRESTORE_DOCS_URL + collection + '/' + docId; }
+        async function firestoreWrite(collection, docId, encrypted) {
+            const body = {
+                fields: {
+                    payload: { stringValue: JSON.stringify(encrypted) },
+                    updatedAt: { timestampValue: new Date().toISOString() }
+                }
+            };
+            const res = await fetch(firestoreUrl(collection, docId), {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', 'x-goog-api-key': FIREBASE_WEB_API_KEY },
+                body: JSON.stringify(body)
+            });
+            if (!res.ok) throw new Error('Firestore scrittura ' + res.status);
+        }
+        async function firestoreRead(collection, docId) {
+            const res = await fetch(firestoreUrl(collection, docId), { headers: { 'x-goog-api-key': FIREBASE_WEB_API_KEY } });
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error('Firestore lettura ' + res.status);
+            const doc = await res.json();
+            const raw = doc.fields && doc.fields.payload && doc.fields.payload.stringValue;
+            return raw ? JSON.parse(raw) : null;
+        }
+        // Pubblica la propria coda. Scrive solo se il contenuto è cambiato dall'ultima volta.
+        async function publishOutbox() {
+            if (!outboxCanRun()) return;
+            try {
+                const visits = outboxVisits();
+                const json = JSON.stringify(visits);
+                if (json === lastOutboxPublishedJson) return;
+                const encrypted = await encryptPayload({ type: 'outbox', visits }, currentGroupCode);
+                if (!encrypted) return;
+                await firestoreWrite('outbox', outboxDocId(activeFacilityId), encrypted);
+                lastOutboxPublishedJson = json;
+            } catch (err) {
+                console.warn('Coda visite: pubblicazione non riuscita', err);
+            }
+        }
+        // Legge la coda dell'altra struttura, aggiunge le visite che non ci sono, e conferma quelle ricevute.
+        async function pullOutboxFromOther() {
+            if (!outboxCanRun()) return;
+            try {
+                const env = await firestoreRead('outbox', outboxDocId(otherFacilityId()));
+                if (!env || !env.iv || !env.ciphertext) return;
+                const dec = await decryptPayload(env, currentGroupCode);
+                if (!dec || dec.type !== 'outbox' || !Array.isArray(dec.visits)) return;
+                const ids = dec.visits.map(v => v && v.id).filter(Boolean);
+                addMissingVisitsFromSelfBackup({ televisite: dec.visits });
+                const have = ids.filter(id => S.televisite.some(tv => tv.id === id));
+                if (!have.length) return;
+                // Conferma ripetuta ogni tanto: se la precedente si è persa, il mittente la riceve comunque.
+                const json = JSON.stringify(have);
+                if (json === lastOutboxAckJson && Date.now() - lastOutboxAckAt < 600000) return;
+                const ack = await encryptPayload({ type: 'outbox_ack', to: otherFacilityId(), ids: have }, currentGroupCode);
+                if (!ack) return;
+                await firestoreWrite('ack', outboxDocId(activeFacilityId), ack);
+                lastOutboxAckJson = json;
+                lastOutboxAckAt = Date.now();
+            } catch (err) {
+                console.warn('Coda visite: lettura non riuscita', err);
+            }
+        }
+        // Legge le conferme dell'altra struttura e toglie dalla propria coda le visite confermate.
+        async function pullAcksFromOther() {
+            if (!outboxCanRun()) return;
+            try {
+                const env = await firestoreRead('ack', outboxDocId(otherFacilityId()));
+                if (!env || !env.iv || !env.ciphertext) return;
+                const dec = await decryptPayload(env, currentGroupCode);
+                if (!dec || dec.type !== 'outbox_ack' || dec.to !== activeFacilityId || !Array.isArray(dec.ids)) return;
+                const acked = loadOutboxAcked();
+                const prima = acked.size;
+                dec.ids.forEach(id => acked.add(id));
+                if (acked.size !== prima) {
+                    saveOutboxAcked(acked);
+                    publishOutbox();
+                }
+            } catch (err) {
+                console.warn('Coda visite: conferme non lette', err);
+            }
+        }
+        async function outboxSync() {
+            await publishOutbox();
+            await pullOutboxFromOther();
+            await pullAcksFromOther();
+        }
+        // Controllo periodico: copre il caso in cui l'altra struttura si collega dopo di noi.
+        function startOutboxPolling() {
+            if (outboxPollTimer) return;
+            outboxPollTimer = setInterval(outboxSync, OUTBOX_POLL_MS);
+        }
+
         function publishSelfBackup() {
             if (S.demoMode) return; // vedi commento in sendMQTTMessage
             if (!mqttClient || !mqttClient.connected || !currentTopicId) return;
@@ -8367,7 +8514,7 @@
         function scheduleSelfBackupKeepalive() {
             if (selfBackupKeepaliveTimer) clearInterval(selfBackupKeepaliveTimer);
             setTimeout(selfBackupKeepalive, 60 * 1000);
-            selfBackupKeepaliveTimer = setInterval(selfBackupKeepalive, SELFBACKUP_KEEPALIVE_INTERVAL_MS);
+            selfBackupKeepaliveTimer = setInterval(() => { selfBackupKeepalive(); }, SELFBACKUP_KEEPALIVE_INTERVAL_MS);
         }
 
         // Pubblica ogni documento (inclusi privati Centro) come chunks cifrati sul canale
@@ -13167,6 +13314,7 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             syncState(isCentro
                 ? { kind: 'visit_scheduled', fromRole: S.role }
                 : { kind: 'visit_scheduled', patient: tv.patient, date: fmtDate(tv.date), time: tv.time, fromRole: S.role, doctorName: tv.createdByName || DOCTORS[S.role].name });
+            if (!isCentro) publishOutbox();
         }
 
         function acceptSched(id) {
