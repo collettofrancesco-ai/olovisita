@@ -8326,7 +8326,9 @@
         function otherFacilityId() { return activeFacilityId === 'struttura1' ? 'struttura2' : 'struttura1'; }
         // Versione di una visita: cambia se cambia stato, data, ora o paziente. Una visita esce dalla
         // coda solo quando l'altra struttura ha confermato questa versione, non una qualunque.
-        function visitFingerprint(tv) { return [tv.status, tv.date, tv.time, tv.patient].join('|'); }
+        function visitFingerprint(tv) { return [tv.status, tv.date, tv.time, tv.patient, tv.room || ''].join('|'); }
+        // Stati che il ricevente di una visita può impostare e che devono tornare al mittente.
+        const OUTBOX_RESPONSE_STATUSES = ['accettata', 'rifiutata', 'annullata'];
         function outboxAckedKey() { return 'tv_outbox_acked_' + activeFacilityId; }
         // Mappa id visita -> versione confermata dall'altra struttura.
         function loadOutboxAcked() {
@@ -8346,7 +8348,10 @@
         function outboxVisits() {
             const acked = loadOutboxAcked();
             return S.televisite
-                .filter(tv => tv.visitMode !== 'centro' && !tv.isDemo && tv.scheduledBy === activeFacilityId && acked[tv.id] !== visitFingerprint(tv))
+                .filter(tv => tv.visitMode !== 'centro' && !tv.isDemo && acked[tv.id] !== visitFingerprint(tv) && (
+                    tv.scheduledBy === activeFacilityId ||
+                    (tv.scheduledBy === otherFacilityId() && OUTBOX_RESPONSE_STATUSES.includes(tv.status))
+                ))
                 .map(tv => ({ ...tv }));
         }
         // La coda NON passa più dal broker MQTT: il broker pubblico non restituisce i messaggi retained,
@@ -8421,10 +8426,18 @@
                 dec.visits.forEach(v => {
                     if (!v || !v.id) return;
                     const locale = S.televisite.find(tv => tv.id === v.id);
-                    if (!locale || locale.scheduledBy !== otherFacilityId()) return;
-                    if (!['programmata', 'accettata'].includes(locale.status)) return;
-                    if (v.status === 'annullata' && locale.status !== 'annullata') { locale.status = 'annullata'; cambiate = true; return; }
-                    if (v.status === 'annullata') return;
+                    if (!locale || !['programmata', 'accettata'].includes(locale.status)) return;
+                    // Visita creata da me: l'altra struttura può solo rispondere (accetta, rifiuta, annulla).
+                    if (locale.scheduledBy === activeFacilityId) {
+                        if (!OUTBOX_RESPONSE_STATUSES.includes(v.status) || v.status === locale.status) return;
+                        if (v.status === 'accettata' && v.room && !locale.room) locale.room = v.room;
+                        locale.status = v.status;
+                        cambiate = true;
+                        return;
+                    }
+                    // Visita creata dall'altra struttura: annullamento e cambi di data/ora.
+                    if (locale.scheduledBy !== otherFacilityId()) return;
+                    if (v.status === 'annullata') { locale.status = 'annullata'; cambiate = true; return; }
                     if (v.date && v.date !== locale.date) { locale.date = v.date; cambiate = true; }
                     if (v.time && v.time !== locale.time) { locale.time = v.time; cambiate = true; }
                 });

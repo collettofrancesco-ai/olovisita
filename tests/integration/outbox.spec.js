@@ -61,6 +61,23 @@ test('una visita programmata da Struttura 2 arriva a Struttura 1 via Firestore, 
     const inCoda = await palermo.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
     expect(inCoda).toBe(false);
 
+    // 3b) Tunisi accetta la visita (genera la stanza video): Palermo deve vedere l'accettazione e la stanza.
+    await tunisi.page.evaluate(id => {
+      const tv = S.televisite.find(t => t.id === id);
+      tv.status = 'accettata';
+      tv.room = 'stanza-test-' + id;
+      return publishOutbox();
+    }, idVisita);
+    await palermo.page.evaluate(() => pullOutboxFromOther());
+    const accettata = await palermo.page.evaluate(id => {
+      const tv = S.televisite.find(t => t.id === id);
+      return tv && tv.status === 'accettata' && tv.room === 'stanza-test-' + id;
+    }, idVisita);
+    expect(accettata).toBe(true);
+    await tunisi.page.evaluate(() => pullAcksFromOther());
+    const accettataAncora = await tunisi.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
+    expect(accettataAncora).toBe(false);
+
     // 4) Palermo annulla la visita dopo la conferma: la modifica deve arrivare comunque a Tunisi,
     //    che la applica sulla visita che ha già, e la conferma di nuovo.
     await palermo.page.evaluate(id => {
