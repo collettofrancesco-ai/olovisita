@@ -7987,6 +7987,10 @@
             cachedCryptoKey = null;
             currentGroupCode = groupCode || atob('T2xvdmlzaXRhX3BhbGVybW9fdHVuaXNpYQ==');
             currentTopicId = await deriveTopicId(currentGroupCode);
+            // La coda visite passa da Firestore, non dal broker: il ciclo parte anche se il broker non risponde,
+            // altrimenti una struttura non connessa al broker non riceverebbe mai le visite programmate dall'altra.
+            setTimeout(outboxSync, 2000);
+            startOutboxPolling();
             const topic = MQTT_TOPIC_BASE + currentTopicId;
 
             const broker = MQTT_BROKERS[brokerIndex % MQTT_BROKERS.length];
