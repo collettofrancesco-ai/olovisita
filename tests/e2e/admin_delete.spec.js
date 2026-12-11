@@ -134,6 +134,31 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.visibili).toBe(0);
   });
 
+  test('eliminando una visita se ne vanno i suoi consensi ed email, non quelli di altre visite', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const esito = await page.evaluate((v) => {
+      localStorage.removeItem('tv_deleted_visit_ids');
+      S.televisite = [{ ...v, id: 'TVA' }, { ...v, id: 'TVB' }];
+      S.docs = [
+        { id: 'dA', tvId: 'TVA', category: 'consenso', isConsentDocument: true, name: 'Consenso A' },
+        { id: 'dAltro', tvId: 'TVA', category: 'referto', name: 'Referto A' },
+        { id: 'dB', tvId: 'TVB', category: 'consenso', isConsentDocument: true, name: 'Consenso B' }
+      ];
+      S.emails = [{ id: 'eA', tvId: 'TVA' }, { id: 'eB', tvId: 'TVB' }];
+      const lapidi = new Set(['TVA']);
+      localStorage.setItem('tv_deleted_visit_ids', JSON.stringify([...lapidi]));
+      applyVisitTombstones();
+      return {
+        visite: S.televisite.map(t => t.id),
+        documenti: S.docs.map(d => d.id),
+        email: S.emails.map(e => e.id)
+      };
+    }, visit({}));
+    expect(esito.visite).toEqual(['TVB']);
+    expect(esito.documenti.sort()).toEqual(['dAltro', 'dB']);
+    expect(esito.email).toEqual(['eB']);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {

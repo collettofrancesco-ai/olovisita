@@ -8529,7 +8529,18 @@
             if (!lapidi.size) return false;
             const prima = S.televisite.length;
             S.televisite = S.televisite.filter(tv => !lapidi.has(tv.id));
-            return S.televisite.length !== prima;
+            const consensi = dropDeletedVisitConsents();
+            return S.televisite.length !== prima || consensi;
+        }
+        // Consensi (documenti di categoria consenso) ed email legati a una visita eliminata: vanno via con lei.
+        // Non tocca gli altri documenti della visita né le visite dello stesso paziente.
+        function dropDeletedVisitConsents() {
+            const lapidi = loadIdSet(DELETED_VISITS_KEY);
+            if (!lapidi.size) return false;
+            const prima = (S.docs || []).length + (S.emails || []).length;
+            S.docs = (S.docs || []).filter(d => !(d.tvId && lapidi.has(d.tvId) && (d.category === 'consenso' || d.isConsentDocument)));
+            S.emails = (S.emails || []).filter(e => !(e.tvId && lapidi.has(e.tvId)));
+            return S.docs.length + S.emails.length !== prima;
         }
         async function importAdminKey(key, usage) {
             // Accetta una chiave già importata oppure un JWK (utile nei test).
@@ -9109,12 +9120,14 @@
                 // Mantiene qualsiasi documento locale (privato o condiviso) che l'incoming non conosce ancora,
                 // per lo stesso motivo dell'unione delle televisite qui sopra.
                 S.docs = mergeById(S.docs, updatedIncomingDocs);
+                dropDeletedVisitConsents();
             }
             S.immReq = shared.immReq;
             S.immRoom = shared.immRoom;
             S.activeRoom = shared.activeRoom;
             // Stessa unione per id: la cronologia e-mail non deve sparire solo perché l'altro lato è ancora vuoto.
             S.emails = mergeById(S.emails, shared.emails || []);
+            dropDeletedVisitConsents();
             S.immReqSender = shared.immReqSender ?? null;
 
             if (S.activeRoom) {
