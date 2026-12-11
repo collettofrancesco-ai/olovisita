@@ -8437,6 +8437,10 @@
                     }
                     // Visita creata dall'altra struttura: annullamento e cambi di data/ora.
                     if (locale.scheduledBy !== otherFacilityId()) return;
+                    if (typeof v.patient === 'string') {
+                        const nome = v.patient.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
+                        if (nome && nome !== locale.patient) { locale.patient = nome; cambiate = true; }
+                    }
                     if (v.status === 'annullata') { locale.status = 'annullata'; cambiate = true; return; }
                     if (v.date && v.date !== locale.date) { locale.date = v.date; cambiate = true; }
                     if (v.time && v.time !== locale.time) { locale.time = v.time; cambiate = true; }
@@ -9931,6 +9935,7 @@ function pushBrowserNotif(title, body, tag) {
                     <button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); editPatientNotes('${escapeAttr(tv.patient)}')"><i class="bi bi-journal-medical me-1"></i>${currentLang === 'fr' ? 'Note' : 'Note'}</button>
                     <button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); showPatientHistory('${escapeAttr(tv.patient)}')"><i class="bi bi-clock-history me-1"></i>${currentLang === 'fr' ? 'Accès' : 'Accessi'}</button>
                     ${scheduledByMe ? `<button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); rescheduleVisit('${escapeAttr(tv.id)}')"><i class="bi bi-arrow-repeat me-1"></i>${currentLang === 'fr' ? 'Reprogrammer' : 'Riprogramma'}</button>` : ''}
+                    ${tv.scheduledBy === activeFacilityId && (tv.status === 'programmata' || tv.status === 'accettata') ? `<button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); editVisitPatientName('${escapeAttr(tv.id)}')"><i class="bi bi-pencil me-1"></i>${currentLang === 'fr' ? 'Corriger le nom' : 'Correggi nome'}</button>` : ''}
                     ${scheduledByMe && (tv.status === 'programmata' || tv.status === 'accettata') ? `<button class="btn btn-outline-warning btn-sm py-0" onclick="event.stopPropagation(); markNonPresentato('${escapeAttr(tv.id)}')" style="color:#e65100;border-color:#e65100;"><i class="bi bi-person-x-fill me-1"></i>${t('btn_non_presentato')}</button>` : ''}
 ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclick="event.stopPropagation(); cancelVisit('${escapeAttr(tv.id)}')"><i class="bi bi-x-octagon me-1"></i>${t('btn_cancel_visit')}</button>` : ''}
                     ${tv.status === 'completata' ? `<span class="text-muted small"><i class="bi bi-check-all me-1"></i>${t('status_completata')}</span>` : ''}
@@ -13469,6 +13474,59 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             renderAll();
             document.getElementById('patient-notes-modal').remove();
             showToast(currentLang === 'fr' ? 'Notes sauvegardées' : 'Annotazioni salvate', 'success');
+        }
+
+        // Correzione del nome del paziente su una visita: solo la struttura che l'ha creata (activeFacilityId,
+        // non S.role: vedi AGENTS §5.9). Il nuovo nome arriva all'altra struttura tramite la coda visite.
+        function editVisitPatientName(id) {
+            const tv = S.televisite.find(t => t.id === id);
+            if (!tv || tv.scheduledBy !== activeFacilityId) return;
+            if (!['programmata', 'accettata'].includes(tv.status)) return;
+            const existing = document.getElementById('visit-patient-modal');
+            if (existing) existing.remove();
+            const overlay = document.createElement('div');
+            overlay.id = 'visit-patient-modal';
+            overlay.style.cssText = 'position:fixed;inset:0;z-index:3001;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:1rem;';
+            overlay.innerHTML = `
+            <div style="background:var(--card);border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.25);max-width:420px;width:100%;display:flex;flex-direction:column;overflow:hidden;">
+                <div style="background:#fff3e0;padding:14px 18px;display:flex;align-items:center;gap:10px;">
+                    <i class="bi bi-pencil" style="color:#e65100;font-size:1.1rem;"></i>
+                    <div style="font-weight:700;font-size:0.9rem;color:#bf360c;">${currentLang === 'fr' ? 'Corriger le nom du patient' : 'Correggi nome paziente'}</div>
+                    <button onclick="document.getElementById('visit-patient-modal').remove()" style="margin-left:auto;background:none;border:none;color:#78909c;cursor:pointer;font-size:1.3rem;line-height:1;">×</button>
+                </div>
+                <div style="padding:16px;">
+                    <p style="font-size:0.74rem;color:#78909c;margin-bottom:8px;">${currentLang === 'fr' ? "Le nouveau nom sera transmis à l'autre structure. Ne l'utilisez que pour corriger une faute de frappe." : "Il nuovo nome viene trasmesso all'altra struttura. Usalo solo per correggere un refuso: se il paziente è diverso, annulla la visita e creane una nuova."}</p>
+                    <input id="visit-patient-input" type="text" maxlength="120" class="form-control form-control-sm" value="${escapeAttr(tv.patient)}">
+                    <div class="d-flex gap-2 mt-3 justify-content-end">
+                        <button class="btn btn-outline-secondary btn-sm" onclick="document.getElementById('visit-patient-modal').remove()">${currentLang === 'fr' ? 'Annuler' : 'Annulla'}</button>
+                        <button class="btn btn-warning btn-sm" onclick="saveVisitPatientName('${escapeAttr(id)}')"><i class="bi bi-check-lg me-1"></i>${currentLang === 'fr' ? 'Enregistrer' : 'Salva'}</button>
+                    </div>
+                </div>
+            </div>`;
+            overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+            document.body.appendChild(overlay);
+            setTimeout(() => { const inp = document.getElementById('visit-patient-input'); if (inp) inp.focus(); }, 50);
+        }
+
+        function saveVisitPatientName(id) {
+            const tv = S.televisite.find(t => t.id === id);
+            if (!tv || tv.scheduledBy !== activeFacilityId) return;
+            if (!['programmata', 'accettata'].includes(tv.status)) return;
+            const input = document.getElementById('visit-patient-input');
+            if (!input) return;
+            const nuovo = input.value.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 120);
+            if (!nuovo) {
+                showToast(currentLang === 'fr' ? 'Le nom ne peut pas être vide' : 'Il nome non può essere vuoto', 'warning');
+                return;
+            }
+            const modal = document.getElementById('visit-patient-modal');
+            if (nuovo === tv.patient) { if (modal) modal.remove(); return; }
+            tv.patient = nuovo;
+            persistTvState(getSharedStateForStorage());
+            if (modal) modal.remove();
+            renderAll();
+            publishOutbox();
+            showToast(currentLang === 'fr' ? 'Nom corrigé' : 'Nome corretto', 'success');
         }
 
                 // -----------------------------------------------------------------------

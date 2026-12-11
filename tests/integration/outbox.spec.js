@@ -92,6 +92,29 @@ test('una visita programmata da Struttura 2 arriva a Struttura 1 via Firestore, 
     await palermo.page.evaluate(() => pullAcksFromOther());
     const svuotata = await palermo.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
     expect(svuotata).toBe(false);
+
+    // 5) Palermo corregge il nome del paziente: arriva a Tunisi. Tunisi non può correggerlo sulla visita di Palermo.
+    const idB = idVisita + '_b';
+    const nomeCorretto = paziente + ' corretto';
+    await palermo.page.evaluate(({ id, paziente }) => {
+      S.televisite.unshift({
+        id, patient: paziente, date: '2026-12-21', time: '09:00', status: 'programmata',
+        visitMode: 'network', scheduledBy: 'struttura2', type: 'programmata', createdByName: 'Test'
+      });
+      return publishOutbox();
+    }, { id: idB, paziente });
+    await tunisi.page.evaluate(() => pullOutboxFromOther());
+    await palermo.page.evaluate(({ id, nome }) => {
+      S.televisite.find(t => t.id === id).patient = nome;
+      return publishOutbox();
+    }, { id: idB, nome: nomeCorretto });
+    await tunisi.page.evaluate(() => pullOutboxFromOther());
+    const nomeArrivato = await tunisi.page.evaluate(id => S.televisite.find(tv => tv.id === id).patient, idB);
+    expect(nomeArrivato).toBe(nomeCorretto);
+    // Tunisi non può aprire la correzione su una visita creata da Palermo.
+    await tunisi.page.evaluate(id => editVisitPatientName(id), idB);
+    const modaleTunisi = await tunisi.page.evaluate(() => !!document.getElementById('visit-patient-modal'));
+    expect(modaleTunisi).toBe(false);
   } finally {
     await palermo.context.close();
     await tunisi.context.close();
