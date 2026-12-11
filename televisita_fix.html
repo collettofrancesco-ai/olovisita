@@ -9989,8 +9989,8 @@ function pushBrowserNotif(title, body, tag) {
                     + 'Struttura: ' + role + '\n'
                     + 'Data: ' + quando + '\n\n'
                     + 'Apri il pannello amministratore, sezione Account, per gestire la richiesta.',
-                invite_url: '',
-                action_label: '',
+                invite_url: PUBLIC_PATIENT_BASE_URL + '?admin=1',
+                action_label: 'Apri il pannello',
                 otp_code: ''
             };
             sendAcrossEmailJsAccounts(getEmailJsConfigs(), templateParams).catch(() => { });
