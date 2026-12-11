@@ -5382,6 +5382,33 @@
             return currentGroupCode;
         }
 
+        // Modifiche di controllo salvate nel database (raccolta ctl), stessa busta firmata del canale MQTT.
+        // Il database le conserva: niente codice da generare né ridistribuire. Il canale MQTT resta come
+        // canale in più, e la regola "mai tornare indietro" (updatedAt) vale anche qui.
+        const CONTROL_DB_COLLECTION = 'ctl';
+        async function pullControlFromDb(role) {
+            if (!role || !isSubtleCryptoSupported) return;
+            try {
+                const code = groupCodeForConnect();
+                const topicId = await deriveTopicId(code);
+                const env = await firestoreRead(CONTROL_DB_COLLECTION, topicId + '_' + role);
+                if (!env || !env.iv) return;
+                const dec = await decryptPayload(env, code);
+                if (!dec || !dec.envelope) return;
+                const raw = JSON.stringify(dec.envelope);
+                if (role === activeFacilityId) {
+                    await handleFacilityControlMessage(raw);
+                    return;
+                }
+                const payload = await verifyAndParseControlMessage(dec.envelope);
+                if (!payload || isOlderThanCachedControl(role, payload)) return;
+                markOwnControlSeen();
+                cacheControlEnvelope(role, raw, payload);
+                pendingLoginOverride = payload;
+                cacheControlOverride(role, payload);
+            } catch (_) { /* fail-open: come il canale MQTT */ }
+        }
+
         function startLoginControlListener(role) {
             pendingLoginOverride = readCachedControlOverride(role);
             ownControlSeenThisSession = false;
@@ -6269,10 +6296,6 @@
                 showToast('Carica prima la chiave di controllo per poter salvare.', 'warning');
                 return false;
             }
-            if (!adminMqttClient || !adminMqttClient.connected) {
-                showToast('Non connesso al canale MQTT: riprova tra qualche secondo.', 'danger');
-                return false;
-            }
             const operation = describeAdminOperation(role, payloadFields);
             const operationId = 'adm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
             recordAdminOperation(operation.role, operation.action, operation.subject, 'Firma in corso', operationId);
@@ -6286,7 +6309,14 @@
                     new TextEncoder().encode(dataStr)
                 );
                 const envelope = { data: dataStr, signature: arrayBufferToBase64(signature) };
-                await new Promise((resolve, reject) => adminMqttClient.publish(ADMIN_CONTROL_TOPIC + role, JSON.stringify(envelope), { qos: 1, retain: true }, err => err ? reject(err) : resolve()));
+                // Database: la copia che le strutture leggono sempre. Il canale MQTT è un canale in più, se connesso.
+                const codice = groupCodeForConnect();
+                const enc = await encryptPayload({ envelope }, codice);
+                if (!enc) throw new Error('cifratura non disponibile');
+                await firestoreWrite(CONTROL_DB_COLLECTION, (await deriveTopicId(codice)) + '_' + role, enc);
+                if (adminMqttClient && adminMqttClient.connected) {
+                    await new Promise((resolve, reject) => adminMqttClient.publish(ADMIN_CONTROL_TOPIC + role, JSON.stringify(envelope), { qos: 1, retain: true }, err => err ? reject(err) : resolve()));
+                }
                 adminControlState[role] = payload;
                 rememberAdminControlUpdatedAt(role, payload.updatedAt);
                 recordAdminOperation(operation.role, operation.action, operation.subject, 'Accettato dal broker; applicazione sulla struttura non verificata', operationId);
@@ -8497,6 +8527,7 @@
         }
         async function outboxSync() {
             await processAdminDeleteCommands();
+            if (activeFacilityId) await pullControlFromDb(activeFacilityId);
             await publishOutbox();
             await pullOutboxFromOther();
             await pullAcksFromOther();
@@ -9600,6 +9631,7 @@ function pushBrowserNotif(title, body, tag) {
             // si procede con le sole credenziali del sorgente, esattamente come prima di questa
             // funzione — un medico non deve mai restare bloccato fuori per un problema di rete che
             // non dipende da lui.
+            await Promise.race([pullControlFromDb(activeFacilityId), new Promise(r => setTimeout(r, 1500))]);
             await waitForLoginControlOverride(1500);
             const override = (pendingLoginOverride && pendingLoginOverride.users && pendingLoginOverride.users[username]) || null;
             const accountDisabled = !!(user && override && override.active === false);

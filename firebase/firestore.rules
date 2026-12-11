@@ -39,6 +39,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
     }
 
+    // ctl/{topicId}_{struttura}: modifiche di controllo (utenti, config) firmate ECDSA dall'amministratore, cifrate.
+    // Il database non verifica la firma: la verificano le strutture con la chiave pubblica nel sorgente.
+    match /ctl/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 200000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     // Tutto il resto: chiuso.
     match /{document=**} {
       allow read, write: if false;

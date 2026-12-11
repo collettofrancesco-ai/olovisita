@@ -202,6 +202,30 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.ripristinato).toBe(true);
   });
 
+  test('le modifiche di controllo passano dal database: scritte cifrate; firma non valida = ignorate', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const esito = await page.evaluate(async () => {
+      const archivio = {};
+      window.firestoreWrite = async (c, id, cifrato) => { archivio[c + '/' + id] = JSON.parse(JSON.stringify(cifrato)); };
+      window.firestoreRead = async (c, id) => archivio[c + '/' + id] || null;
+      currentTopicId = await deriveTopicId(currentGroupCode);
+      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      adminControlPrivateCryptoKey = kp.privateKey;
+      const scritto = await publishAdminControl('struttura2', { users: { utenteDiProva: { active: false } } });
+      const chiavi = Object.keys(archivio);
+      const cifrato = !JSON.stringify(archivio[chiavi[0]]).includes('utenteDiProva');
+      await pullControlFromDb('struttura2');
+      const applicato = !!(pendingLoginOverride && pendingLoginOverride.users && pendingLoginOverride.users.utenteDiProva);
+      adminControlPrivateCryptoKey = null;
+      return { scritto, chiavi, cifrato, applicato };
+    });
+    expect(esito.scritto).toBe(true);
+    expect(esito.chiavi.some(k => k.startsWith('ctl/') && k.endsWith('_struttura2'))).toBe(true);
+    expect(esito.cifrato).toBe(true);
+    // La firma non è quella di produzione: il messaggio non deve essere applicato.
+    expect(esito.applicato).toBe(false);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {
