@@ -177,7 +177,7 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.dopo).toBe(true);
   });
 
-  test('Gestione utenti nell app: elenco utenti visibile, Disattiva nascosto', async ({ page }) => {
+  test('Gestione utenti nell app: elenco utenti dentro la finestra, Disattiva/Riattiva disponibile, chiusura ripristina', async ({ page }) => {
     await page.route('**/*emailjs*/**', route => route.abort());
     await page.route('**/*.mqtt*/**', route => route.abort());
     await page.route('**/firestore.googleapis.com/**', route => route.abort());
@@ -185,15 +185,21 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     const esito = await page.evaluate(() => {
       S.currentDoctor = { name: 'Dati Integrazione', username: 'francesco.colletto', loginAt: Date.now() };
       activeFacilityId = 'struttura2';
+      const padre = document.getElementById('admin-users-struttura2').parentNode;
       openAdminUsersInApp();
       const wrap = document.getElementById('admin-users-wrap');
-      const testo = document.getElementById('admin-users-struttura2') ? document.getElementById('admin-users-struttura2').innerText : '';
-      const disattiva = [...wrap.querySelectorAll('button')].filter(b => /Disattiva|Riattiva/.test(b.textContent)).filter(b => getComputedStyle(b).display !== 'none');
-      return { aperta: !!wrap, utenti: testo.includes('Maggio'), disattivaVisibili: disattiva.length };
+      const lista = document.getElementById('admin-users-struttura2');
+      const dentro = wrap.contains(lista);
+      const disattiva = [...wrap.querySelectorAll('button')].filter(b => /Disattiva|Riattiva/.test(b.textContent));
+      const utenti = lista.innerText.includes('Maggio');
+      closeAdminUsersInApp();
+      const ripristinato = document.getElementById('admin-users-struttura2').parentNode === padre && !document.getElementById('admin-users-wrap');
+      return { dentro, utenti, disattiva: disattiva.length, ripristinato };
     });
-    expect(esito.aperta).toBe(true);
+    expect(esito.dentro).toBe(true);
     expect(esito.utenti).toBe(true);
-    expect(esito.disattivaVisibili).toBe(0);
+    expect(esito.disattiva).toBeGreaterThan(0);
+    expect(esito.ripristinato).toBe(true);
   });
 
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {

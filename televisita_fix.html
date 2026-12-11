@@ -7375,7 +7375,7 @@
                             ${hasPwOverride ? '<span class="badge bg-info text-dark ms-1" style="font-size:.65em;">Password reimpostata</span>' : ''}
                             ${(ov.name || ov.spec) ? '<span class="badge bg-secondary ms-1" style="font-size:.65em;">Profilo modificato</span>' : ''}
                         </div>
-                        <button class="btn btn-sm admin-sensitive ${active ? 'btn-outline-danger' : 'btn-outline-success'}"
+                        <button class="btn btn-sm ${active ? 'btn-outline-danger' : 'btn-outline-success'}"
                             style="font-size:.7rem;" onclick="toggleAdminUserActive('${role}','${escapeAttr(u.username)}')">
                             ${active ? 'Disattiva' : 'Riattiva'}
                         </button>
@@ -8649,29 +8649,42 @@
         }
 
         // Gestione utenti nell'app (solo Amministratore Sistema): usa le stesse funzioni del pannello,
-        // senza aprirlo. Scrive sul canale di controllo con la chiave in memoria. Il Disattiva resta
-        // nascosto (body.admin-embedded non serve: la classe admin-sensitive è nascosta qui sotto).
+        // senza aprirlo. Scrive sul canale di controllo con la chiave in memoria. Attiva/disattiva account
+        // è confermato dall'amministratore.
         function openAdminUsersInApp() {
             if (!isSysAdminSession()) return;
-            let wrap = document.getElementById('admin-users-wrap');
-            if (!wrap) {
-                wrap = document.createElement('div');
-                wrap.id = 'admin-users-wrap';
-                wrap.style.cssText = 'position:fixed;inset:0;z-index:2100;background:#f5f7fa;overflow:auto;padding:24px;';
-                wrap.innerHTML = '<div class="d-flex justify-content-between align-items-center mb-3">'
-                    + '<h5 class="fw-bold mb-0"><i class="bi bi-people me-2"></i>Gestione utenti</h5>'
-                    + '<button class="btn btn-dark btn-sm" onclick="document.getElementById(\'admin-users-wrap\').remove()"><i class="bi bi-x-lg me-1"></i>Chiudi</button></div>'
-                    + (adminControlPrivateCryptoKey ? '' : '<div class="alert alert-warning small">Per modificare gli utenti serve la chiave di controllo: inseriscila nel riquadro in basso a destra.</div>')
-                    + '<div class="row g-3">'
-                    + '<div class="col-md-6"><h6 class="fw-semibold">Centro Tunisia</h6><div id="admin-users-struttura1"></div></div>'
-                    + '<div class="col-md-6"><h6 class="fw-semibold">Ospedale Vincenzo Cervello</h6><div id="admin-users-struttura2"></div></div>'
-                    + '</div>'
-                    + '<style>#admin-users-wrap .admin-sensitive { display: none !important; }</style>';
-                document.body.appendChild(wrap);
-            }
+            if (document.getElementById('admin-users-wrap')) return;
+            const wrap = document.createElement('div');
+            wrap.id = 'admin-users-wrap';
+            wrap.style.cssText = 'position:fixed;inset:0;z-index:2100;background:#f5f7fa;overflow:auto;padding:24px;';
+            wrap.innerHTML = '<div class="d-flex justify-content-between align-items-center mb-3">'
+                + '<h5 class="fw-bold mb-0"><i class="bi bi-people me-2"></i>Gestione utenti</h5>'
+                + '<button class="btn btn-dark btn-sm" onclick="closeAdminUsersInApp()"><i class="bi bi-x-lg me-1"></i>Chiudi</button></div>'
+                + (adminControlPrivateCryptoKey ? '' : '<div class="alert alert-warning small">Per modificare gli utenti serve la chiave di controllo: inseriscila nel riquadro in basso a destra.</div>')
+                + '<div class="row g-3">'
+                + '<div class="col-md-6"><h6 class="fw-semibold">Centro Tunisia</h6><div id="app-users-host-struttura1"></div></div>'
+                + '<div class="col-md-6"><h6 class="fw-semibold">Ospedale Vincenzo Cervello</h6><div id="app-users-host-struttura2"></div></div>'
+                + '</div>';
+            document.body.appendChild(wrap);
+            // Gli elementi del pannello restano unici nella pagina (stessi ID): li sposto qui dentro e li riporto alla chiusura.
+            wrap._moved = [];
+            ['struttura1', 'struttura2'].forEach(r => {
+                const el = document.getElementById('admin-users-' + r);
+                const host = document.getElementById('app-users-host-' + r);
+                if (!el || !host) return;
+                wrap._moved.push({ el, parent: el.parentNode, next: el.nextSibling });
+                host.appendChild(el);
+            });
             if (!adminMqttClient || !adminMqttClient.connected) connectAdminMqtt(0);
             renderAdminUserManagement('struttura1');
             renderAdminUserManagement('struttura2');
+        }
+
+        function closeAdminUsersInApp() {
+            const wrap = document.getElementById('admin-users-wrap');
+            if (!wrap) return;
+            (wrap._moved || []).forEach(m => m.parent.insertBefore(m.el, m.next));
+            wrap.remove();
         }
 
         // Pannello amministratore a schermo intero dentro l'app (stesse funzioni di ?admin=1, senza
