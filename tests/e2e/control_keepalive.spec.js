@@ -185,6 +185,7 @@ test.describe('Canale di controllo tenuto vivo dalle strutture', () => {
   test('PC nuovo: il login reale si collega subito col codice ricevuto prima del login', async ({ page }) => {
     await page.route('**/*emailjs*/**', route => route.abort());
     await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
     await page.goto('/');
     await page.click('#card-facility-s1');
     const username = await page.locator('#user-select option').nth(1).getAttribute('value');
