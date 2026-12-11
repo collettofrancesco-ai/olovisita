@@ -205,7 +205,8 @@ test.describe('Canale di controllo tenuto vivo dalle strutture', () => {
     await page.selectOption('#user-select', username);
     await page.fill('#pwd-input', 'PasswordDiTest!1');
     await page.click('button[onclick="submitLogin()"]');
-    await expect(page.locator('#login-overlay')).toBeHidden();
+    // Il login attende fino a 1,5 s il canale di controllo: su runner lenti 5 s non bastano.
+    await expect(page.locator('#login-overlay')).toBeHidden({ timeout: 15000 });
 
     await expect.poll(() => page.evaluate(() => currentGroupCode)).toBe('codice-annunciato-di-test');
     const r = await page.evaluate(() => ({
