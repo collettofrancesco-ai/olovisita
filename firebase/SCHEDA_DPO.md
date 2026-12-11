@@ -67,7 +67,9 @@ sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
    sono creati solo dall'amministratore.
 6. **Email nel database.** Le email dei medici sono dati personali. Sono cifrate con il Codice Stanza,
    ma chi conosce il Codice Stanza può leggerle.
-7. **Transizione.** Finché il vecchio controllo è attivo, le password restano anche nel sorgente
+7. **Password di partenza ancora valida.** Un medico che ha cambiato la password via email può ancora accedere
+   con la vecchia password di partenza finché il vecchio controllo non viene rimosso.
+8. **Transizione.** Finché il vecchio controllo è attivo, le password restano anche nel sorgente
    pubblico sotto forma di hash PBKDF2. Vanno rimosse quando tutti i medici hanno migrato.
 
 ## Decisioni richieste al titolare

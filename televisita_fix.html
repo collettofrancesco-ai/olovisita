@@ -6902,7 +6902,9 @@
             const base = adminControlState[role] || { users: {} };
             const users = { ...(base.users || {}) };
             const current = users[username] || {};
-            users[username] = { ...current, ...fields };
+            // pwdSetAt: quando l'admin ha impostato la password. Serve a rendere non valida la vecchia password Firebase.
+            const extra = ('passwordHash' in fields) ? { pwdSetAt: Date.now() } : {};
+            users[username] = { ...current, ...fields, ...extra };
             const ok = await publishAdminControl(role, { users });
             if (ok) renderAdminUserManagement(role);
             return ok;
@@ -9647,12 +9649,45 @@ function pushBrowserNotif(title, body, tag) {
                     body: JSON.stringify(body),
                     signal: ctrl.signal
                 });
-                return res.ok;
+                const data = await res.json().catch(() => ({}));
+                return { ok: res.ok, data, error: res.ok ? null : ((data.error && data.error.message) || 'HTTP') };
             } catch (_) {
-                return false;
+                return { ok: false, data: null, error: 'OFFLINE' };
             } finally {
                 clearTimeout(timer);
             }
+        }
+        // Accesso Firebase: 'ok' con changedAt (ms dell'ultimo cambio password dell'account), 'wrong' se la
+        // password non coincide, 'offline' per qualunque altro esito. Firebase può rispondere "password errata"
+        // anche per un account inesistente (protezione enumerazione): per questo 'wrong' non blocca mai da solo.
+        async function firebaseSignIn(email, password) {
+            const r = await firebaseAuthCall('signInWithPassword', { email, password, returnSecureToken: true });
+            if (r.ok && r.data && r.data.idToken) {
+                const info = await firebaseAuthCall('lookup', { idToken: r.data.idToken });
+                const u = info.ok && info.data && info.data.users ? info.data.users[0] : null;
+                return { status: 'ok', changedAt: u ? Number(u.passwordUpdatedAt || 0) : 0 };
+            }
+            const err = r.error || '';
+            if (err.indexOf('INVALID_PASSWORD') === 0 || err.indexOf('INVALID_LOGIN_CREDENTIALS') === 0) return { status: 'wrong' };
+            return { status: 'offline' };
+        }
+        // Decide se la password digitata dà accesso. Con una password impostata dall'admin vale solo quella
+        // (o la password Firebase, ma solo se cambiata DOPO l'intervento dell'admin: altrimenti la vecchia
+        // password Firebase riaprirebbe l'accesso). Senza override vale la password di partenza, o Firebase.
+        async function decideLoginAccess(user, override, enteredHash, expectedHash, emailMedico, password) {
+            if (!user) return false;
+            const legacyOk = enteredHash === expectedHash;
+            if (override && override.passwordHash) {
+                if (legacyOk) return true;
+                if (!emailMedico) return false;
+                const fb = await firebaseSignIn(emailMedico, password);
+                const pwdSetAt = typeof override.pwdSetAt === 'number' ? override.pwdSetAt : Infinity;
+                return fb.status === 'ok' && fb.changedAt >= pwdSetAt;
+            }
+            if (legacyOk) return true;
+            if (!emailMedico) return false;
+            const fb = await firebaseSignIn(emailMedico, password);
+            return fb.status === 'ok';
         }
         function doctorEmailFor(username) {
             const ov = pendingLoginOverride && pendingLoginOverride.users && pendingLoginOverride.users[username];
@@ -9696,9 +9731,8 @@ function pushBrowserNotif(title, body, tag) {
             const legacyOk = !!user && enteredHash === expectedHash;
             const emailMedico = user ? doctorEmailFor(username) : null;
             const pwdMigrazione = pwdEl.value;
-            const firebaseOk = !legacyOk && !!user && !accountDisabled && !!emailMedico
-                && await firebaseAuthCall('signInWithPassword', { email: emailMedico, password: pwdMigrazione, returnSecureToken: false });
-            if (!user || accountDisabled || !(legacyOk || firebaseOk)) {
+            const accessOk = !!user && !accountDisabled && await decideLoginAccess(user, override, enteredHash, expectedHash, emailMedico, pwdMigrazione);
+            if (!accessOk) {
                 att.count = (att.count || 0) + 1;
                 const delay = att.count >= 5 ? 30000 : att.count >= 3 ? 10000 : 0;
                 att.lockedUntil = delay > 0 ? now + delay : 0;
@@ -9802,7 +9836,7 @@ function pushBrowserNotif(title, body, tag) {
                 const btnReset = document.getElementById('fpw-submit-btn');
                 if (btnReset) btnReset.disabled = true;
                 show('fpw-error', false);
-                const inviato = await firebaseAuthCall('sendOobCode', { requestType: 'PASSWORD_RESET', email: emailReset });
+                const inviato = (await firebaseAuthCall('sendOobCode', { requestType: 'PASSWORD_RESET', email: emailReset })).ok;
                 show(inviato ? 'fpw-sent' : 'fpw-error', true);
                 if (btnReset && !inviato) btnReset.disabled = false;
                 return;

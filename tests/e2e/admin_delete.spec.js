@@ -226,20 +226,35 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.applicato).toBe(false);
   });
 
-  test('Firebase Auth: esito di accesso e email del medico dalla busta firmata, mai dal sorgente', async ({ page }) => {
+  test('Firebase Auth: la password impostata dall\'admin supera quella Firebase precedente', async ({ page }) => {
     await loginBypass(page, 'struttura2');
-    await page.unroute('**/identitytoolkit.googleapis.com/**');
-    await page.route('**/identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 400, contentType: 'application/json', body: '{}' }));
-    const rifiutato = await page.evaluate(() => firebaseAuthCall('signInWithPassword', { email: 'a@b.it', password: 'x', returnSecureToken: false }));
-    await page.unroute('**/identitytoolkit.googleapis.com/**');
-    await page.route('**/identitytoolkit.googleapis.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-    const accettato = await page.evaluate(() => firebaseAuthCall('signInWithPassword', { email: 'a@b.it', password: 'x', returnSecureToken: false }));
+    const fbCon = async (passwordUpdatedAt) => {
+      await page.unroute('**/identitytoolkit.googleapis.com/**');
+      await page.route('**/identitytoolkit.googleapis.com/**', r => {
+        const body = r.request().url().includes('signInWithPassword') ? { idToken: 't' } : { users: [{ passwordUpdatedAt: String(passwordUpdatedAt) }] };
+        r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      });
+    };
+    const decide = (ov, entered) => page.evaluate(([ov, entered]) => decideLoginAccess({ username: 'x' }, ov, entered, 'HASH_ADMIN', 'm@x.it', 'pw'), [ov, entered]);
+    // Password Firebase cambiata PRIMA dell'intervento dell'admin: la vecchia non deve più entrare.
+    await fbCon(1000);
+    expect(await decide({ passwordHash: 'HASH_ADMIN', pwdSetAt: 2000 }, 'HASH_VECCHIO')).toBe(false);
+    // Password Firebase cambiata DOPO (reset via email): vale.
+    await fbCon(3000);
+    expect(await decide({ passwordHash: 'HASH_ADMIN', pwdSetAt: 2000 }, 'HASH_VECCHIO')).toBe(true);
+    // Password dell'admin digitata: vale sempre.
+    expect(await decide({ passwordHash: 'HASH_ADMIN', pwdSetAt: 2000 }, 'HASH_ADMIN')).toBe(true);
+    // Override senza data: fail-safe, Firebase non basta.
+    await fbCon(3000);
+    expect(await decide({ passwordHash: 'HASH_ADMIN' }, 'HASH_VECCHIO')).toBe(false);
+    // Senza override: password di partenza oppure Firebase.
+    await fbCon(1000);
+    expect(await decide(null, 'HASH_ADMIN')).toBe(true);
+    expect(await decide(null, 'ALTRO')).toBe(true);
     const email = await page.evaluate(() => {
       pendingLoginOverride = { users: { mnoto: { email: 'm.noto@villasofia.it' }, errato: { email: 'non-una-email' } } };
       return [doctorEmailFor('mnoto'), doctorEmailFor('errato'), doctorEmailFor('nessuno')];
     });
-    expect(rifiutato).toBe(false);
-    expect(accettato).toBe(true);
     expect(email).toEqual(['m.noto@villasofia.it', null, null]);
   });
 
