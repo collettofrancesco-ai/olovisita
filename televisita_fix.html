@@ -8594,11 +8594,19 @@
         // in questa scheda. Prima di accettarla si verifica che sia quella vera: si firma un messaggio di
         // prova e lo si controlla con la chiave pubblica nel sorgente. Non viene salvata: si perde al
         // ricaricamento della pagina e al logout.
-        // Riquadro sempre raggiungibile (in basso a destra), anche con il medico già connesso.
+        // True solo se il medico connesso ha il ruolo "Amministratore Sistema" nel proprio profilo.
+        function isSysAdminSession() {
+            const u = S.currentDoctor && S.currentDoctor.username;
+            if (!u || !activeFacilityId || !FACILITIES[activeFacilityId]) return false;
+            const user = (FACILITIES[activeFacilityId].users || []).find(x => x.username === u);
+            return !!user && user.role === 'Amministratore Sistema';
+        }
+
+        // Riquadro della chiave di controllo: visibile solo all'amministratore di sistema connesso
+        // (o con ?sysadmin=1 nell'indirizzo, per l'accesso prima del login), mai ai medici.
         function mountSysAdminLoginBox() {
             let box = document.getElementById('sysadmin-box');
-            // Non visibile ai medici: compare solo con ?sysadmin=1 nell'indirizzo, o se l'accesso è già attivo.
-            const apertoDaAdmin = new URLSearchParams(location.search).has('sysadmin');
+            const apertoDaAdmin = new URLSearchParams(location.search).has('sysadmin') || isSysAdminSession();
             if (!apertoDaAdmin && !adminControlPrivateCryptoKey) {
                 if (box) box.remove();
                 return;
@@ -8652,7 +8660,13 @@
 
         // Dalla scheda visita: visibile solo con accesso amministratore attivo in questa scheda.
         async function adminDeleteVisitUi(visitId) {
-            if (!adminControlPrivateCryptoKey) return;
+            if (!adminControlPrivateCryptoKey) {
+                showToast('Per eliminare, incolla la chiave di controllo nel riquadro in basso a destra.', 'warning');
+                mountSysAdminLoginBox();
+                const det = document.querySelector('#sysadmin-box details');
+                if (det) det.open = true;
+                return;
+            }
             const tv = S.televisite.find(t => t.id === visitId);
             if (!tv || tv.visitMode === 'centro') return;
             if (!confirm('Eliminare definitivamente la visita di ' + tv.patient + ' su entrambe le strutture? Non si può annullare.')) return;
@@ -9291,6 +9305,7 @@ function pushBrowserNotif(title, body, tag) {
             DOCTORS[activeFacilityId].bg = user.bg;
 
             S.currentDoctor = { name: user.name, username: user.username, loginAt: Date.now() };
+            mountSysAdminLoginBox();
             isDoctorAuthenticated = true;
 
             document.getElementById('login-overlay').style.display = 'none';
@@ -9554,6 +9569,7 @@ function pushBrowserNotif(title, body, tag) {
 
             // Traccia il medico loggato
             S.currentDoctor = { name: user.name, username: user.username, loginAt: Date.now() };
+            mountSysAdminLoginBox();
             isDoctorAuthenticated = true;
             tryResumeAutoBackup();
             recordAuditEvent(user.username, user.name, 'login_success');
@@ -10115,7 +10131,7 @@ function pushBrowserNotif(title, body, tag) {
                     ${scheduledByMe ? `<button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); rescheduleVisit('${escapeAttr(tv.id)}')"><i class="bi bi-arrow-repeat me-1"></i>${currentLang === 'fr' ? 'Reprogrammer' : 'Riprogramma'}</button>` : ''}
                     ${tv.scheduledBy === activeFacilityId && (tv.status === 'programmata' || tv.status === 'accettata') ? `<button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); editVisitPatientName('${escapeAttr(tv.id)}')"><i class="bi bi-pencil me-1"></i>${currentLang === 'fr' ? 'Corriger le nom' : 'Correggi nome'}</button>` : ''}
                     ${scheduledByMe && (tv.status === 'programmata' || tv.status === 'accettata') ? `<button class="btn btn-outline-warning btn-sm py-0" onclick="event.stopPropagation(); markNonPresentato('${escapeAttr(tv.id)}')" style="color:#e65100;border-color:#e65100;"><i class="bi bi-person-x-fill me-1"></i>${t('btn_non_presentato')}</button>` : ''}
-${adminControlPrivateCryptoKey && tv.visitMode !== 'centro' ? `<button class="btn btn-outline-danger btn-sm py-0" onclick="event.stopPropagation(); adminDeleteVisitUi('${escapeAttr(tv.id)}')"><i class="bi bi-trash me-1"></i>Elimina</button>` : ''}
+${(isSysAdminSession() || adminControlPrivateCryptoKey) && tv.visitMode !== 'centro' ? `<button class="btn btn-outline-danger btn-sm py-0" onclick="event.stopPropagation(); adminDeleteVisitUi('${escapeAttr(tv.id)}')"><i class="bi bi-trash me-1"></i>Elimina</button>` : ''}
 ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclick="event.stopPropagation(); cancelVisit('${escapeAttr(tv.id)}')"><i class="bi bi-x-octagon me-1"></i>${t('btn_cancel_visit')}</button>` : ''}
                     ${tv.status === 'completata' ? `<span class="text-muted small"><i class="bi bi-check-all me-1"></i>${t('status_completata')}</span>` : ''}
                     ${tv.status === 'rifiutata' ? `<span class="text-danger small"><i class="bi bi-x-circle me-1"></i>${t('status_rifiutata')}</span>` : ''}
@@ -16494,8 +16510,8 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             await loadSharedState();
             applyTranslations();
             // Accesso amministratore di sistema: solo con un accesso esplicito (vedi sysAdminLogin), mai dalla chiave salvata.
-            mountSysAdminLoginBox();
             tryRestoreSession();
+            mountSysAdminLoginBox();
             initDrop();
             // tryResumeAutoBackup() NON va richiamata qui: partirebbe (scrivendo su disco i dati
             // dell'ultima sessione, già in memoria da loadSharedState() qui sopra) PRIMA che
