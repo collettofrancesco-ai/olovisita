@@ -20,6 +20,16 @@ sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
   (SHA-256) del Codice Stanza.
 - Le visite Centro non escono mai dal dispositivo e quindi non entrano nella coda.
 
+## Notifiche via e-mail all'amministratore (dal 11/12/2026)
+- Quando un medico chiede un cambio o un reset password, il suo browser invia una e-mail
+  all'amministratore tramite EmailJS (fornitore esterno, già usato per le e-mail ai pazienti).
+- Il testo contiene: nome del medico, username, struttura, data e ora. Non contiene la password.
+- L'indirizzo dell'amministratore sta nel canale di controllo cifrato (`adminNotifyEmail`), non nel sorgente.
+- Dato da trattare: nome e username del medico passano a EmailJS. Va inserito nell'elenco dei fornitori
+  e verificato l'accordo con EmailJS, a cura del titolare.
+- Le richieste già gestite vengono ricordate nel browser dell'amministratore (`tv_admin_pw_handled`):
+  senza questo elenco, una richiesta chiusa potrebbe tornare in lista.
+
 ## Autenticazione dei medici (Firebase Authentication)
 - Dal 11/12/2026 le password dei medici sono gestite da Firebase Authentication (email e password).
   Firebase conserva l'hash della password, non la password in chiaro.
@@ -80,4 +90,6 @@ sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
 - Decidere la procedura di pulizia dei documenti confermati (rischio 2).
 - Confermare il piano Spark o passare a Blaze, con il costo mensile.
 - Decidere quando rimuovere il vecchio controllo delle password (rischio 7).
+- Confermare EmailJS come fornitore per le notifiche di richiesta password, con il trattamento di
+  nome e username dei medici (vedi sezione Notifiche).
 - Decidere se limitare la creazione degli account a un intervento dell'amministratore (rischio 5).
