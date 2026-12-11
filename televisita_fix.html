@@ -8713,6 +8713,8 @@
                 + '<div class="small text-muted mb-2">Una per riga: username spazio email. Le email viaggiano firmate e cifrate, non nel sorgente.</div>'
                 + '<textarea id="admin-email-bulk" class="form-control form-control-sm font-monospace mb-2" rows="5" placeholder="mnoto m.noto@villasofia.it"></textarea>'
                 + '<button class="btn btn-primary btn-sm" onclick="saveAdminUserEmails()"><i class="bi bi-envelope me-1"></i>Salva email</button></div>'
+                + '<div class="card p-3 mb-3"><div class="fw-semibold small mb-1">Indirizzo per le notifiche di richiesta password</div>'
+                + '<div class="input-group input-group-sm"><input id="admin-notify-email" type="email" class="form-control" placeholder="email dell amministratore"><button class="btn btn-outline-primary" onclick="saveAdminNotifyEmail()">Salva</button></div></div>'
                 + '<div class="row g-3">'
                 + '<div class="col-md-6"><h6 class="fw-semibold">Centro Tunisia</h6><div id="app-users-host-struttura1"></div></div>'
                 + '<div class="col-md-6"><h6 class="fw-semibold">Ospedale Vincenzo Cervello</h6><div id="app-users-host-struttura2"></div></div>'
@@ -8762,6 +8764,15 @@
             }
             const salvate = Object.values(perRuolo).reduce((n, m) => n + Object.keys(m).length, 0);
             showToast('Email salvate: ' + salvate + (scartate.length ? ' — non valide: ' + scartate.join(', ') : ''), scartate.length ? 'warning' : 'success');
+        }
+
+        async function saveAdminNotifyEmail() {
+            if (!adminControlPrivateCryptoKey) { showToast('Serve la chiave di controllo per salvare.', 'warning'); return; }
+            const v = (document.getElementById('admin-notify-email').value || '').trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { showToast('Indirizzo email non valido.', 'warning'); return; }
+            const ok1 = await publishAdminControl('struttura1', { adminNotifyEmail: v });
+            const ok2 = await publishAdminControl('struttura2', { adminNotifyEmail: v });
+            showToast(ok1 && ok2 ? 'Indirizzo per le notifiche salvato.' : 'Salvataggio non riuscito.', ok1 && ok2 ? 'success' : 'danger');
         }
 
         function closeAdminUsersInApp() {
@@ -9893,6 +9904,7 @@ function pushBrowserNotif(title, body, tag) {
 
             const dbOkForgot = await savePwRequestToDb(activeFacilityId, user.username, encrypted);
             if (dbOkForgot) show('fpw-sent', true);
+            notifyAdminPwRequest(activeFacilityId, user.username, user.name);
             // Connessione MQTT temporanea (mqttClient non ancora inizializzato al login)
             const broker = MQTT_BROKERS[0];
             const tempClient = mqtt.connect(broker.url, { clean: true, connectTimeout: 6000 });
@@ -9960,6 +9972,30 @@ function pushBrowserNotif(title, body, tag) {
             }
         }
 
+        // Notifica via e-mail all'admin di una richiesta di cambio/reset password. Parte dal browser del medico con
+        // la catena EmailJS già configurata. L'indirizzo dell'admin sta nel canale di controllo firmato (adminNotifyEmail),
+        // non nel sorgente. Il testo non contiene mai la nuova password.
+        function notifyAdminPwRequest(role, username, name) {
+            if (S.demoMode) return;
+            const cached = readCachedControlOverride(role) || pendingLoginOverride || {};
+            const to = (typeof cached.adminNotifyEmail === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cached.adminNotifyEmail)) ? cached.adminNotifyEmail : null;
+            if (!to) return;
+            const quando = new Date().toLocaleString('it-IT');
+            const templateParams = {
+                to_email: to,
+                to_name: 'Amministratore',
+                subject: 'Richiesta cambio password: ' + username,
+                message: 'Il medico ' + name + ' (' + username + ') ha chiesto un cambio password.\n'
+                    + 'Struttura: ' + role + '\n'
+                    + 'Data: ' + quando + '\n\n'
+                    + 'Apri il pannello amministratore, sezione Account, per gestire la richiesta.',
+                invite_url: '',
+                action_label: '',
+                otp_code: ''
+            };
+            sendAcrossEmailJsAccounts(getEmailJsConfigs(), templateParams).catch(() => { });
+        }
+
         async function submitPasswordChangeRequest() {
             // NIENTE .trim() sulla password attuale: il login vero (submitLogin, pwdEl.value) non
             // la modifica prima di calcolarne l'hash, quindi neanche qui va alterata prima del
@@ -10019,6 +10055,7 @@ function pushBrowserNotif(title, body, tag) {
                 document.getElementById('cpw-submit-btn').disabled = false;
                 return;
             }
+            notifyAdminPwRequest(activeFacilityId, user.username, user.name);
 
             show('cpw-sent', true);
         }

@@ -298,6 +298,25 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.inPending).toBe(false);
   });
 
+  test('Notifica all admin per richiesta password: indirizzo dal canale firmato, nessuna password nel testo', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const esito = await page.evaluate(() => {
+      const inviati = [];
+      const originale = window.sendAcrossEmailJsAccounts;
+      window.sendAcrossEmailJsAccounts = (cfg, params) => { inviati.push(params); return Promise.resolve(); };
+      pendingLoginOverride = { adminNotifyEmail: 'admin@esempio.it' };
+      notifyAdminPwRequest('struttura2', 'mnoto', 'Dott.ssa Noto');
+      pendingLoginOverride = {};
+      notifyAdminPwRequest('struttura2', 'mnoto', 'Dott.ssa Noto');
+      window.sendAcrossEmailJsAccounts = originale;
+      return { n: inviati.length, to: inviati[0] && inviati[0].to_email, testo: inviati[0] ? inviati[0].message : '' };
+    });
+    expect(esito.n).toBe(1);
+    expect(esito.to).toBe('admin@esempio.it');
+    expect(esito.testo).toContain('mnoto');
+    expect(esito.testo).not.toMatch(/password temporanea|passwordHash/i);
+  });
+
   test('Richieste password: il documento pwreq rispetta la regola per tutti i medici e viene scritto nel database', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const esito = await page.evaluate(async () => {
