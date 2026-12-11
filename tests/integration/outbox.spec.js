@@ -58,10 +58,23 @@ test('una visita programmata da Struttura 2 arriva a Struttura 1 via Firestore, 
 
     // 3) Palermo legge la conferma di Tunisi: la visita esce dalla coda.
     await palermo.page.evaluate(() => pullAcksFromOther());
-    const confermata = await palermo.page.evaluate(id => loadOutboxAcked().has(id), idVisita);
-    expect(confermata).toBe(true);
     const inCoda = await palermo.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
     expect(inCoda).toBe(false);
+
+    // 4) Palermo annulla la visita dopo la conferma: la modifica deve arrivare comunque a Tunisi,
+    //    che la applica sulla visita che ha già, e la conferma di nuovo.
+    await palermo.page.evaluate(id => {
+      S.televisite.find(tv => tv.id === id).status = 'annullata';
+      return publishOutbox();
+    }, idVisita);
+    const di_nuovo = await palermo.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
+    expect(di_nuovo).toBe(true);
+    await tunisi.page.evaluate(() => pullOutboxFromOther());
+    const stato = await tunisi.page.evaluate(id => S.televisite.find(tv => tv.id === id).status, idVisita);
+    expect(stato).toBe('annullata');
+    await palermo.page.evaluate(() => pullAcksFromOther());
+    const svuotata = await palermo.page.evaluate(id => outboxVisits().some(v => v.id === id), idVisita);
+    expect(svuotata).toBe(false);
   } finally {
     await palermo.context.close();
     await tunisi.context.close();

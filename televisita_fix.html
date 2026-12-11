@@ -8232,13 +8232,7 @@
                                             syncState({ kind: 'state_share' });
                                         }
                                     } else if (decrypted.type === 'outbox_ack') {
-                                        // L'altra struttura ha ricevuto queste visite: tolte dalla coda.
-                                        if (decrypted.to === activeFacilityId && Array.isArray(decrypted.ids)) {
-                                            const acked = loadOutboxAcked();
-                                            decrypted.ids.forEach(id => acked.add(id));
-                                            saveOutboxAcked(acked);
-                                            publishOutbox();
-                                        }
+                                        // Conferme della coda: ora passano da Firestore (vedi pullAcksFromOther).
                                     } else {
                                         handleIncomingSync(decrypted);
                                     }
@@ -8330,17 +8324,29 @@
         // se si perde, la visita viene riproposta e confermata di nuovo.
         // ---------------------------------------------------------------------------
         function otherFacilityId() { return activeFacilityId === 'struttura1' ? 'struttura2' : 'struttura1'; }
+        // Versione di una visita: cambia se cambia stato, data, ora o paziente. Una visita esce dalla
+        // coda solo quando l'altra struttura ha confermato questa versione, non una qualunque.
+        function visitFingerprint(tv) { return [tv.status, tv.date, tv.time, tv.patient].join('|'); }
         function outboxAckedKey() { return 'tv_outbox_acked_' + activeFacilityId; }
+        // Mappa id visita -> versione confermata dall'altra struttura.
         function loadOutboxAcked() {
-            try { return new Set(JSON.parse(localStorage.getItem(outboxAckedKey()) || '[]')); } catch (_) { return new Set(); }
+            try {
+                const v = JSON.parse(localStorage.getItem(outboxAckedKey()) || '{}');
+                return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+            } catch (_) { return {}; }
         }
-        function saveOutboxAcked(set) {
-            try { localStorage.setItem(outboxAckedKey(), JSON.stringify([...set].slice(-500))); } catch (_) { }
+        function saveOutboxAcked(map) {
+            try {
+                const keys = Object.keys(map).slice(-500);
+                const kept = {};
+                keys.forEach(k => { kept[k] = map[k]; });
+                localStorage.setItem(outboxAckedKey(), JSON.stringify(kept));
+            } catch (_) { }
         }
         function outboxVisits() {
             const acked = loadOutboxAcked();
             return S.televisite
-                .filter(tv => tv.visitMode !== 'centro' && !tv.isDemo && tv.scheduledBy === activeFacilityId && !acked.has(tv.id))
+                .filter(tv => tv.visitMode !== 'centro' && !tv.isDemo && tv.scheduledBy === activeFacilityId && acked[tv.id] !== visitFingerprint(tv))
                 .map(tv => ({ ...tv }));
         }
         // La coda NON passa più dal broker MQTT: il broker pubblico non restituisce i messaggi retained,
@@ -8408,14 +8414,32 @@
                 if (!env || !env.iv || !env.ciphertext) return;
                 const dec = await decryptPayload(env, currentGroupCode);
                 if (!dec || dec.type !== 'outbox' || !Array.isArray(dec.visits)) return;
-                const ids = dec.visits.map(v => v && v.id).filter(Boolean);
                 addMissingVisitsFromSelfBackup({ televisite: dec.visits });
-                const have = ids.filter(id => S.televisite.some(tv => tv.id === id));
-                if (!have.length) return;
-                // Conferma ripetuta ogni tanto: se la precedente si è persa, il mittente la riceve comunque.
-                const json = JSON.stringify(have);
+                // Visite già presenti da noi: applico solo annullamento e cambi di data/ora, e solo su visite
+                // create dall'altra struttura e ancora aperte. Mai stato in corso o chiuso.
+                let cambiate = false;
+                dec.visits.forEach(v => {
+                    if (!v || !v.id) return;
+                    const locale = S.televisite.find(tv => tv.id === v.id);
+                    if (!locale || locale.scheduledBy !== otherFacilityId()) return;
+                    if (!['programmata', 'accettata'].includes(locale.status)) return;
+                    if (v.status === 'annullata' && locale.status !== 'annullata') { locale.status = 'annullata'; cambiate = true; return; }
+                    if (v.status === 'annullata') return;
+                    if (v.date && v.date !== locale.date) { locale.date = v.date; cambiate = true; }
+                    if (v.time && v.time !== locale.time) { locale.time = v.time; cambiate = true; }
+                });
+                if (cambiate) {
+                    persistTvState(getSharedStateForStorage());
+                    renderAll();
+                }
+                // Confermo ogni visita con la versione ricevuta. Ripeto ogni tanto, così la conferma arriva comunque.
+                const acks = dec.visits
+                    .filter(v => v && v.id && S.televisite.some(tv => tv.id === v.id))
+                    .map(v => ({ id: v.id, fp: visitFingerprint(v) }));
+                if (!acks.length) return;
+                const json = JSON.stringify(acks);
                 if (json === lastOutboxAckJson && Date.now() - lastOutboxAckAt < 600000) return;
-                const ack = await encryptPayload({ type: 'outbox_ack', to: otherFacilityId(), ids: have }, currentGroupCode);
+                const ack = await encryptPayload({ type: 'outbox_ack', to: otherFacilityId(), acks }, currentGroupCode);
                 if (!ack) return;
                 await firestoreWrite('ack', outboxDocId(activeFacilityId), ack);
                 lastOutboxAckJson = json;
@@ -8431,11 +8455,14 @@
                 const env = await firestoreRead('ack', outboxDocId(otherFacilityId()));
                 if (!env || !env.iv || !env.ciphertext) return;
                 const dec = await decryptPayload(env, currentGroupCode);
-                if (!dec || dec.type !== 'outbox_ack' || dec.to !== activeFacilityId || !Array.isArray(dec.ids)) return;
+                if (!dec || dec.type !== 'outbox_ack' || dec.to !== activeFacilityId || !Array.isArray(dec.acks)) return;
                 const acked = loadOutboxAcked();
-                const prima = acked.size;
-                dec.ids.forEach(id => acked.add(id));
-                if (acked.size !== prima) {
+                let cambiate = false;
+                dec.acks.forEach(a => {
+                    if (!a || !a.id || typeof a.fp !== 'string') return;
+                    if (acked[a.id] !== a.fp) { acked[a.id] = a.fp; cambiate = true; }
+                });
+                if (cambiate) {
                     saveOutboxAcked(acked);
                     publishOutbox();
                 }
