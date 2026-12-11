@@ -7199,20 +7199,15 @@
                 html += '<div class="table-responsive mb-3" style="max-height:300px;overflow-y:auto;"><table class="table table-sm"><thead><tr>'
                     + '<th class="small text-muted">Data</th><th class="small text-muted">Paziente</th>'
                     + '<th class="small text-muted">Stato</th><th class="small text-muted">Tipo</th>'
-                    + '<th class="small text-muted">' + (adminControlPrivateCryptoKey ? 'Azioni' : '') + '</th>'
                     + '</tr></thead><tbody>';
                 filteredTv.forEach(tv => {
                     const modeBadge = tv.visitMode === 'centro'
                         ? '<span class="badge bg-warning text-dark">Centro</span>'
                         : '<span class="badge bg-info text-dark">Network</span>';
-                    const azione = adminControlPrivateCryptoKey
-                        ? '<button class="btn btn-outline-danger btn-sm py-0" onclick="adminDeleteVisitUi(\'' + escapeAttr(role) + '\', \'' + escapeAttr(tv.id || '') + '\')"><i class="bi bi-trash me-1"></i>Elimina</button>'
-                        : '';
                     html += '<tr><td class="small">' + escapeHtml(tv.date || '') + '</td>'
                         + '<td class="small">' + escapeHtml(tv.patient || '') + '</td>'
                         + '<td class="small">' + escapeHtml(tv.status || '') + '</td>'
-                        + '<td>' + modeBadge + '</td>'
-                        + '<td>' + azione + '</td></tr>';
+                        + '<td>' + modeBadge + '</td></tr>';
                 });
                 html += '</tbody></table></div>';
             }
@@ -8595,18 +8590,24 @@
         }
 
         // Pulsante nel pannello admin: conferma, poi firma e invia il comando.
-        async function adminDeleteVisitUi(role, visitId) {
+        // Dalla scheda visita (solo con la chiave di controllo caricata in questo browser).
+        async function adminDeleteVisitUi(visitId) {
             if (!adminControlPrivateCryptoKey) return;
-            const entry = adminReceivedBackups[role];
-            const tv = entry && entry.data && entry.data.shared && (entry.data.shared.televisite || []).find(t => t.id === visitId);
-            const nome = tv ? tv.patient : visitId;
-            if (!confirm('Eliminare definitivamente la visita di ' + nome + ' su entrambe le strutture? Non si può annullare.')) return;
+            const tv = S.televisite.find(t => t.id === visitId);
+            if (!tv || tv.visitMode === 'centro') return;
+            if (!confirm('Eliminare definitivamente la visita di ' + tv.patient + ' su entrambe le strutture? Non si può annullare.')) return;
             try {
                 await adminDeleteVisit(visitId);
-                showToast('Comando di eliminazione inviato. Le strutture lo applicano entro un minuto.', 'success');
             } catch (err) {
                 showToast('Eliminazione non inviata: ' + err.message, 'danger');
+                return;
             }
+            // Effetto immediato su questo PC; l'altra struttura lo applica al prossimo controllo.
+            const lapidi = loadIdSet(DELETED_VISITS_KEY);
+            lapidi.add(visitId);
+            saveIdSet(DELETED_VISITS_KEY, lapidi);
+            if (applyVisitTombstones()) { persistTvState(getSharedStateForStorage()); renderAll(); }
+            showToast('Visita eliminata. L\'altra struttura la rimuove entro un minuto.', 'success');
         }
 
         function publishSelfBackup() {
@@ -10052,6 +10053,7 @@ function pushBrowserNotif(title, body, tag) {
                     ${scheduledByMe ? `<button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); rescheduleVisit('${escapeAttr(tv.id)}')"><i class="bi bi-arrow-repeat me-1"></i>${currentLang === 'fr' ? 'Reprogrammer' : 'Riprogramma'}</button>` : ''}
                     ${tv.scheduledBy === activeFacilityId && (tv.status === 'programmata' || tv.status === 'accettata') ? `<button class="btn btn-outline-secondary btn-sm py-0" onclick="event.stopPropagation(); editVisitPatientName('${escapeAttr(tv.id)}')"><i class="bi bi-pencil me-1"></i>${currentLang === 'fr' ? 'Corriger le nom' : 'Correggi nome'}</button>` : ''}
                     ${scheduledByMe && (tv.status === 'programmata' || tv.status === 'accettata') ? `<button class="btn btn-outline-warning btn-sm py-0" onclick="event.stopPropagation(); markNonPresentato('${escapeAttr(tv.id)}')" style="color:#e65100;border-color:#e65100;"><i class="bi bi-person-x-fill me-1"></i>${t('btn_non_presentato')}</button>` : ''}
+${adminControlPrivateCryptoKey && tv.visitMode !== 'centro' ? `<button class="btn btn-outline-danger btn-sm py-0" onclick="event.stopPropagation(); adminDeleteVisitUi('${escapeAttr(tv.id)}')"><i class="bi bi-trash me-1"></i>Elimina</button>` : ''}
 ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclick="event.stopPropagation(); cancelVisit('${escapeAttr(tv.id)}')"><i class="bi bi-x-octagon me-1"></i>${t('btn_cancel_visit')}</button>` : ''}
                     ${tv.status === 'completata' ? `<span class="text-muted small"><i class="bi bi-check-all me-1"></i>${t('status_completata')}</span>` : ''}
                     ${tv.status === 'rifiutata' ? `<span class="text-danger small"><i class="bi bi-x-circle me-1"></i>${t('status_rifiutata')}</span>` : ''}
@@ -16429,6 +16431,8 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
 
             await loadSharedState();
             applyTranslations();
+            // Chiave di controllo salvata in questo browser: abilita "Elimina" nelle schede visita.
+            loadAdminControlKeyIfStored().then(() => renderAll());
             tryRestoreSession();
             initDrop();
             // tryResumeAutoBackup() NON va richiamata qui: partirebbe (scrivendo su disco i dati

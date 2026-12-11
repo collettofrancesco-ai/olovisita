@@ -68,6 +68,30 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.lapidi).not.toContain('TVB');
   });
 
+  test('il pulsante Elimina compare nella scheda solo con la chiave, mai per le visite Centro', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const esito = await page.evaluate(async (v) => {
+      S.televisite = [
+        { ...v, id: 'TVN', patient: 'Rete' },
+        { ...v, id: 'TVC', patient: 'Centro', visitMode: 'centro', scheduledBy: 'struttura2' }
+      ];
+      const conta = () => [...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Elimina').length;
+      adminControlPrivateCryptoKey = null;
+      renderAll();
+      const senzaChiave = conta();
+      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      adminControlPrivateCryptoKey = kp.privateKey;
+      renderAll();
+      const bottoni = [...document.querySelectorAll('button')].filter(b => b.textContent.trim() === 'Elimina').map(b => b.getAttribute('onclick') || '');
+      adminControlPrivateCryptoKey = null;
+      return { senzaChiave, bottoni };
+    }, visit({}));
+    expect(esito.senzaChiave).toBe(0);
+    // La visita Network può comparire più volte nella pagina; la Centro mai.
+    expect(esito.bottoni.length).toBeGreaterThan(0);
+    expect(esito.bottoni.every(o => o.includes("'TVN'"))).toBe(true);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {
