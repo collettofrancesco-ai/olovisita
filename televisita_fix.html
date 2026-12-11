@@ -8551,6 +8551,7 @@
             await pullAcksFromOther();
             await pullConsentsFromDb();
             await pullSelfBackupFromDb();
+            await pullUrgentFromDb();
         }
         // Consensi firmati o con OTP dal paziente, letti dal database per le visite ancora in attesa. Se il broker
         // non ha consegnato la conferma, la firma resta comunque registrata qui. Solo le visite Network: le Centro
@@ -8986,6 +8987,38 @@
                 handleIncomingSync(dec);
             } catch (_) { }
         }
+        // Eventi urgenti (richiesta, annullamento, accettazione, rifiuto) anche nel database: un solo documento per
+        // struttura, con l'ultimo evento e lo stesso messaggio che parte sul broker. Il ricevente lo legge ogni
+        // minuto e lo applica solo se è recente (URGENT_DB_MAX_AGE_MS) e non l'ha già visto. Un evento riletto dal
+        // database non avvia da solo la videochiamata: l'accettazione arrivata in ritardo si vede, ma non parte da sola.
+        const URGENT_DB_COLLECTION = 'urgent';
+        const URGENT_DB_MAX_AGE_MS = 5 * 60 * 1000;
+        let urgentDbChain = Promise.resolve();
+        function saveUrgentEventToDb(message) {
+            if (S.demoMode || !currentTopicId || !activeFacilityId) return;
+            urgentDbChain = urgentDbChain.then(async () => {
+                try {
+                    const encrypted = await encryptPayload(message, currentGroupCode);
+                    if (!encrypted) return;
+                    await firestoreWrite(URGENT_DB_COLLECTION, currentTopicId + '_' + activeFacilityId,
+                        { sender: activeFacilityId, iv: encrypted.iv, ciphertext: encrypted.ciphertext });
+                } catch (err) {
+                    console.warn('Evento urgente non salvato nel database:', err);
+                }
+            });
+        }
+        async function pullUrgentFromDb() {
+            if (!currentTopicId || !activeFacilityId) return;
+            try {
+                const env = await firestoreRead(URGENT_DB_COLLECTION, currentTopicId + '_' + otherFacilityId());
+                if (!env || !env.iv || !env.ciphertext) return;
+                const dec = await decryptPayload(env, currentGroupCode);
+                if (!dec || !dec.event || !dec.event.id || !dec.shared) return;
+                if (processedEventIds.has(dec.event.id)) return;
+                if (!dec.event.at || Date.now() - dec.event.at > URGENT_DB_MAX_AGE_MS) return;
+                handleIncomingSync({ shared: dec.shared, event: dec.event, replayed: true });
+            } catch (_) { }
+        }
         const SELFBACKUP_KEEPALIVE_INTERVAL_MS = 3 * 60 * 60 * 1000;
         let selfBackupKeepaliveTimer = null;
         function selfBackupLastCopyKey() { return 'tv_selfbackup_last_' + activeFacilityId; }
@@ -9040,6 +9073,7 @@
             if (event && !event.id) {
                 event.id = 'ev_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
             }
+            if (event && !event.at) event.at = Date.now();
 
             // Salva lo stato completo (inclusi i file Base64) nel localStorage locale per persistenza
             const storageState = getSharedStateForStorage();
@@ -9052,6 +9086,8 @@
 
             // Copia nel database: va fatta anche con il broker giù, per questo sta fuori dal blocco MQTT.
             queueSelfBackupDbWrite();
+            // Eventi urgenti anche nel database (vedi saveUrgentEventToDb).
+            if (event && /^imm_/.test(event.kind)) saveUrgentEventToDb({ shared: getShared(), event: event });
 
             // Invia lo stato leggero all'altra struttura via MQTT
             if (mqttClient && mqttClient.connected) {
@@ -9410,7 +9446,7 @@
                 addNotif('bi-check-circle-fill', t('notif_imm_acc_title'), t('notif_imm_acc_body', { name: other.name }), 'sent');
                 pushBrowserNotif('✅ Richiesta accettata', `${other.name} ha accettato la televisita urgente`, 'imm_accepted');
                 flashBell();
-                setTimeout(() => joinVideo(), 600);
+                if (!data.replayed) setTimeout(() => joinVideo(), 600);
             }
             if (ev === 'imm_rejected' && activeFacilityId === event.sender) {
                 showToast(t('toast_imm_rejected', { name: other.name }), 'danger');

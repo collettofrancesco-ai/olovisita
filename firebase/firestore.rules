@@ -83,6 +83,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
     }
 
+    // urgent/{topicId}_{struttura}: ultimo evento di seconda opinione urgente (richiesta, annullamento, accettazione, rifiuto), cifrato.
+    // Un solo documento per struttura, sovrascritto ad ogni evento. Nessun elenco della collezione.
+    match /urgent/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 900000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     // Tutto il resto: chiuso.
     match /{document=**} {
       allow read, write: if false;
