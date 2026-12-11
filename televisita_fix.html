@@ -8590,7 +8590,47 @@
         }
 
         // Pulsante nel pannello admin: conferma, poi firma e invia il comando.
-        // Dalla scheda visita (solo con la chiave di controllo caricata in questo browser).
+        // Accesso amministratore di sistema: si attiva solo incollando la chiave privata di controllo
+        // in questa scheda. Prima di accettarla si verifica che sia quella vera: si firma un messaggio di
+        // prova e lo si controlla con la chiave pubblica nel sorgente. Non viene salvata: si perde al
+        // ricaricamento della pagina e al logout.
+        function mountSysAdminLoginBox() {
+            const overlay = document.getElementById('login-overlay');
+            if (!overlay || document.getElementById('sysadmin-box')) return;
+            const box = document.createElement('div');
+            box.id = 'sysadmin-box';
+            box.style.cssText = 'max-width:700px;width:100%;margin:0 auto 1.5rem auto;padding:0 1.5rem;';
+            box.innerHTML = '<details class="small text-muted"><summary>Accesso amministratore di sistema</summary>'
+                + '<div class="mt-2"><textarea id="sysadmin-key-input" class="form-control form-control-sm font-monospace mb-2" rows="3" placeholder="Incolla la chiave privata di controllo (JSON)" autocomplete="off"></textarea>'
+                + '<button class="btn btn-outline-secondary btn-sm" onclick="sysAdminLogin()">Accedi come amministratore</button>'
+                + '<span id="sysadmin-key-error" class="text-danger ms-2"></span></div></details>';
+            overlay.appendChild(box);
+        }
+
+        async function sysAdminLogin() {
+            const errEl = document.getElementById('sysadmin-key-error');
+            const input = document.getElementById('sysadmin-key-input');
+            if (errEl) errEl.textContent = '';
+            let jwk;
+            try { jwk = JSON.parse((input && input.value || '').trim()); }
+            catch (_) { if (errEl) errEl.textContent = 'Testo non valido.'; return; }
+            try {
+                const priv = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+                const prova = new TextEncoder().encode('verifica-admin-' + Date.now());
+                const firma = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, priv, prova);
+                const pub = await getAdminControlPublicKey();
+                const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, firma, prova);
+                if (!ok) throw new Error('chiave non corrispondente');
+                adminControlPrivateCryptoKey = priv;
+                if (input) input.value = '';
+                renderAll();
+                showToast('Accesso amministratore attivo in questa scheda.', 'success');
+            } catch (_) {
+                if (errEl) errEl.textContent = 'Chiave non valida o non corrispondente.';
+            }
+        }
+
+        // Dalla scheda visita: visibile solo con accesso amministratore attivo in questa scheda.
         async function adminDeleteVisitUi(visitId) {
             if (!adminControlPrivateCryptoKey) return;
             const tv = S.televisite.find(t => t.id === visitId);
@@ -9694,6 +9734,7 @@ function pushBrowserNotif(title, body, tag) {
         setInterval(checkInactivityLogout, INACTIVITY_CHECK_MS);
 
         function logout() {
+            adminControlPrivateCryptoKey = null; // l'accesso amministratore dura solo finché la scheda è aperta e non si esce
             if (S.currentDoctor && S.currentDoctor.username) {
                 recordAuditEvent(S.currentDoctor.username, S.currentDoctor.name, 'logout');
             }
@@ -16431,8 +16472,8 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
 
             await loadSharedState();
             applyTranslations();
-            // Chiave di controllo salvata in questo browser: abilita "Elimina" nelle schede visita.
-            loadAdminControlKeyIfStored().then(() => renderAll());
+            // Accesso amministratore di sistema: solo con un accesso esplicito (vedi sysAdminLogin), mai dalla chiave salvata.
+            mountSysAdminLoginBox();
             tryRestoreSession();
             initDrop();
             // tryResumeAutoBackup() NON va richiamata qui: partirebbe (scrivendo su disco i dati

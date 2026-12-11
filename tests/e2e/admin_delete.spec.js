@@ -92,6 +92,29 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.bottoni.every(o => o.includes("'TVN'"))).toBe(true);
   });
 
+  test('una chiave salvata nel browser non dà accesso amministratore; una chiave sbagliata viene rifiutata', async ({ page }) => {
+    await page.goto('/');
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    await page.evaluate(async () => {
+      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      localStorage.setItem('tv_admin_control_private_key_jwk', JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)));
+    });
+    await page.reload();
+    await page.waitForFunction(() => typeof sysAdminLogin === 'function');
+    const esito = true;
+    const dopoRicarica = await page.evaluate(async () => {
+      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      document.getElementById('sysadmin-key-input').value = JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey));
+      await sysAdminLogin();
+      return { attivo: !!adminControlPrivateCryptoKey, errore: document.getElementById('sysadmin-key-error').textContent };
+    });
+    expect(esito).toBe(true);
+    expect(dopoRicarica.attivo).toBe(false);
+    expect(dopoRicarica.errore).toContain('non valida');
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {
