@@ -8696,6 +8696,7 @@
                 + '<h5 class="fw-bold mb-0"><i class="bi bi-people me-2"></i>Gestione utenti</h5>'
                 + '<button class="btn btn-dark btn-sm" onclick="closeAdminUsersInApp()"><i class="bi bi-x-lg me-1"></i>Chiudi</button></div>'
                 + (adminControlPrivateCryptoKey ? '' : '<div class="alert alert-warning small">Per modificare gli utenti serve la chiave di controllo: inseriscila nel riquadro in basso a destra.</div>')
+                + '<div id="app-requests-host" class="mb-3"></div>'
                 + '<div class="card p-3 mb-3"><div class="fw-semibold small mb-1">Email dei medici (per il recupero della password)</div>'
                 + '<div class="small text-muted mb-2">Una per riga: username spazio email. Le email viaggiano firmate e cifrate, non nel sorgente.</div>'
                 + '<textarea id="admin-email-bulk" class="form-control form-control-sm font-monospace mb-2" rows="5" placeholder="mnoto m.noto@villasofia.it"></textarea>'
@@ -8714,7 +8715,16 @@
                 wrap._moved.push({ el, parent: el.parentNode, next: el.nextSibling });
                 host.appendChild(el);
             });
+            // Le richieste di cambio password stanno nella scheda Account del pannello: le mostro anche qui,
+            // altrimenti la notifica porta in un posto dove la lista non c'è.
+            const cardRich = document.getElementById('admin-pw-requests-card');
+            const hostRich = document.getElementById('app-requests-host');
+            if (cardRich && hostRich) {
+                wrap._moved.push({ el: cardRich, parent: cardRich.parentNode, next: cardRich.nextSibling });
+                hostRich.appendChild(cardRich);
+            }
             if (!adminMqttClient || !adminMqttClient.connected) connectAdminMqtt(0);
+            renderAdminPwRequests();
             renderAdminUserManagement('struttura1');
             renderAdminUserManagement('struttura2');
         }

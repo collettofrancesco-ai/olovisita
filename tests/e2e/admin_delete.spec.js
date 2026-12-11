@@ -258,6 +258,27 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(email).toEqual(['m.noto@villasofia.it', null, null]);
   });
 
+  test('Gestione utenti in-app mostra anche le richieste di password, e le ripristina alla chiusura', async ({ page }) => {
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    await page.goto('/');
+    const esito = await page.evaluate(() => {
+      S.currentDoctor = { name: 'Dati Integrazione', username: 'francesco.colletto', loginAt: Date.now() };
+      activeFacilityId = 'struttura2';
+      adminPwRequests = [{ reqId: 'pwreq_test_1', username: 'mnoto', role: 'struttura2', receivedAt: Date.now() }];
+      const wrapPrima = document.getElementById('admin-pw-requests-card') && document.getElementById('admin-pw-requests-card').parentNode.id;
+      openAdminUsersInApp();
+      const dentro = !!document.querySelector('#app-requests-host #admin-pw-requests-card');
+      closeAdminUsersInApp();
+      const dopo = document.getElementById('admin-pw-requests-card').parentNode.id === wrapPrima;
+      adminPwRequests = [];
+      return { dentro, dopo };
+    });
+    expect(esito.dentro).toBe(true);
+    expect(esito.dopo).toBe(true);
+  });
+
   test('Richieste password: il documento pwreq rispetta la regola per tutti i medici e viene scritto nel database', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const esito = await page.evaluate(async () => {
