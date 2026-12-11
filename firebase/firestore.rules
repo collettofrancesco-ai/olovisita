@@ -72,6 +72,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
     }
 
+    // selfbackup/{topicId}_{struttura}: stato completo della struttura (visite, anche Centro), cifrato con il Codice Stanza.
+    // Un solo documento per struttura, sovrascritto ad ogni salvataggio. Nessun elenco della collezione.
+    match /selfbackup/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_struttura[12]$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 900000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     // Tutto il resto: chiuso.
     match /{document=**} {
       allow read, write: if false;

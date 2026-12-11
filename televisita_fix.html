@@ -8550,6 +8550,7 @@
             await pullOutboxFromOther();
             await pullAcksFromOther();
             await pullConsentsFromDb();
+            await pullSelfBackupFromDb();
         }
         // Consensi firmati o con OTP dal paziente, letti dal database per le visite ancora in attesa. Se il broker
         // non ha consegnato la conferma, la firma resta comunque registrata qui. Solo le visite Network: le Centro
@@ -8920,6 +8921,71 @@
         // 3 ore. Non ricifra nulla e non cambia i dati. L'ultima copia viene aggiornata sia
         // quando il PC pubblica sia quando riceve il self-backup della propria struttura, così
         // non rischia di riscrivere sul broker una versione più vecchia di quella già presente.
+        // Self-backup anche nel database (raccolta selfbackup, un solo documento per struttura, cifrato con il
+        // Codice Stanza come il messaggio retained). Il broker pubblico può perdere il messaggio; il database no.
+        // Scrittura al massimo una volta al minuto, e solo se il contenuto è cambiato dall'ultima volta.
+        const SELFBACKUP_DB_COLLECTION = 'selfbackup';
+        const SELFBACKUP_DB_MIN_INTERVAL_MS = 60 * 1000;
+        let selfBackupDbTimer = null;
+        let selfBackupDbDirty = false;
+        let selfBackupDbLastAt = 0;
+        let selfBackupDbLastJson = null;
+        function buildSelfBackupPayload() {
+            return {
+                type: 'self_backup',
+                shared: {
+                    televisite: S.televisite,
+                    docs: S.docs.map(({ base64Data, file, ...meta }) => meta),
+                    immReq: S.immReq,
+                    immRoom: S.immRoom,
+                    activeRoom: S.activeRoom,
+                    emails: S.emails,
+                    immReqSender: S.immReqSender,
+                    patientNotes: S.patientNotes || {}
+                }
+            };
+        }
+        function queueSelfBackupDbWrite() {
+            if (S.demoMode || !currentTopicId || !activeFacilityId) return;
+            selfBackupDbDirty = true;
+            if (selfBackupDbTimer) return;
+            const wait = Math.max(0, SELFBACKUP_DB_MIN_INTERVAL_MS - (Date.now() - selfBackupDbLastAt));
+            selfBackupDbTimer = setTimeout(flushSelfBackupDb, wait);
+        }
+        async function flushSelfBackupDb() {
+            selfBackupDbTimer = null;
+            if (!selfBackupDbDirty) return;
+            selfBackupDbDirty = false;
+            if (S.demoMode || !currentTopicId || !activeFacilityId) return;
+            const payload = buildSelfBackupPayload();
+            const json = JSON.stringify(payload.shared);
+            if (json === selfBackupDbLastJson) return;
+            selfBackupDbLastAt = Date.now();
+            try {
+                const encrypted = await encryptPayload(payload, currentGroupCode);
+                if (!encrypted) return;
+                await firestoreWrite(SELFBACKUP_DB_COLLECTION, currentTopicId + '_' + activeFacilityId,
+                    { sender: activeFacilityId, iv: encrypted.iv, ciphertext: encrypted.ciphertext });
+                selfBackupDbLastJson = json;
+            } catch (err) {
+                console.warn('Self-backup non salvato nel database:', err);
+            }
+        }
+        // Dispositivo nuovo (nessuno stato locale) e messaggio retained non ancora arrivato: il self-backup si
+        // legge dal database. Stessa logica del ramo MQTT di cold start, con la stessa unione per id.
+        async function pullSelfBackupFromDb() {
+            if (!mqttColdStart || !currentTopicId || !activeFacilityId) return;
+            try {
+                const env = await firestoreRead(SELFBACKUP_DB_COLLECTION, currentTopicId + '_' + activeFacilityId);
+                if (!env || !env.iv || !env.ciphertext || !mqttColdStart) return;
+                const dec = await decryptPayload(env, currentGroupCode);
+                if (!dec || dec.type !== 'self_backup' || !dec.shared || !mqttColdStart) return;
+                console.log('Ripristino stato completo dal self-backup nel database');
+                mqttColdStart = false;
+                dismissSyncRestoreOverlay(false);
+                handleIncomingSync(dec);
+            } catch (_) { }
+        }
         const SELFBACKUP_KEEPALIVE_INTERVAL_MS = 3 * 60 * 60 * 1000;
         let selfBackupKeepaliveTimer = null;
         function selfBackupLastCopyKey() { return 'tv_selfbackup_last_' + activeFacilityId; }
@@ -8983,6 +9049,9 @@
             // scheda reale della stessa struttura riceverebbe altrimenti i pazienti fittizi della
             // demo mescolati ai propri dati veri (vedi commento in sendMQTTMessage).
             if (!S.demoMode) bc.postMessage({ shared: storageState, event: event || null });
+
+            // Copia nel database: va fatta anche con il broker giù, per questo sta fuori dal blocco MQTT.
+            queueSelfBackupDbWrite();
 
             // Invia lo stato leggero all'altra struttura via MQTT
             if (mqttClient && mqttClient.connected) {
