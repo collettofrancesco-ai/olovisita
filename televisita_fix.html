@@ -8597,6 +8597,12 @@
         // Riquadro sempre raggiungibile (in basso a destra), anche con il medico già connesso.
         function mountSysAdminLoginBox() {
             let box = document.getElementById('sysadmin-box');
+            // Non visibile ai medici: compare solo con ?sysadmin=1 nell'indirizzo, o se l'accesso è già attivo.
+            const apertoDaAdmin = new URLSearchParams(location.search).has('sysadmin');
+            if (!apertoDaAdmin && !adminControlPrivateCryptoKey) {
+                if (box) box.remove();
+                return;
+            }
             if (!box) {
                 box = document.createElement('div');
                 box.id = 'sysadmin-box';

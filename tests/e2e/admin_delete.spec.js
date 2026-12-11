@@ -92,8 +92,14 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.bottoni.every(o => o.includes("'TVN'"))).toBe(true);
   });
 
-  test('una chiave salvata nel browser non dà accesso amministratore; una chiave sbagliata viene rifiutata', async ({ page }) => {
+  test('il riquadro admin non compare ai medici; una chiave salvata nel browser non dà accesso; una chiave sbagliata viene rifiutata', async ({ page }) => {
     await page.goto('/');
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    const senzaParametro = await page.evaluate(() => !document.getElementById('sysadmin-box'));
+    expect(senzaParametro).toBe(true);
+    await page.goto('/?sysadmin=1');
     await page.route('**/*emailjs*/**', route => route.abort());
     await page.route('**/*.mqtt*/**', route => route.abort());
     await page.route('**/firestore.googleapis.com/**', route => route.abort());
