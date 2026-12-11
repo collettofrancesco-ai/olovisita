@@ -8556,8 +8556,14 @@
         // Consensi firmati o con OTP dal paziente, letti dal database per le visite ancora in attesa. Se il broker
         // non ha consegnato la conferma, la firma resta comunque registrata qui. Solo le visite Network: le Centro
         // non escono mai dal dispositivo.
+        const CONSENT_DB_PULL_MS = 5 * 60 * 1000;
+        let consentDbPullAt = 0;
         async function pullConsentsFromDb() {
             if (!currentTopicId) return;
+            // Ogni 5 minuti basta: il canale MQTT consegna la firma subito, questa lettura è di ripiego.
+            // Così resta dentro le letture gratuite di Firestore (50.000 al giorno).
+            if (Date.now() - consentDbPullAt < CONSENT_DB_PULL_MS) return;
+            consentDbPullAt = Date.now();
             const inAttesa = S.televisite.filter(tv => tv.id && tv.visitMode !== 'centro' && tv.consentStatus !== 'firmato' && /^TV[0-9]{6,20}$/.test(tv.id));
             for (const tv of inAttesa) {
                 try {

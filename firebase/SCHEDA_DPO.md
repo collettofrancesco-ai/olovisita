@@ -3,7 +3,7 @@
 ## Scopo
 Una visita Network programmata da una struttura deve arrivare all'altra anche se chi l'ha creata
 chiude il PC subito dopo. Il broker MQTT pubblico non conserva i messaggi retained, quindi la coda
-sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
+sta su un database. Lo scambio in tempo reale resta su MQTT: il database è una copia di sicurezza per gli stessi dati.
 
 ## Dati nel database
 - `pwreq/{topicId}_{struttura}_{username}`: l'ultima richiesta di cambio o reset password di un medico. È
@@ -16,6 +16,16 @@ sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
   Campi: `payload` (testo cifrato AES-GCM con il Codice Stanza), `updatedAt` (data di scrittura).
 - `ack/{topicId}_{struttura}`: le conferme di ricezione, cifrate con il Codice Stanza.
   Campi: `payload`, `updatedAt`.
+- `consent/{topicId}_{tvId}`: la conferma di consenso del paziente (OTP e firma), cifrata con la chiave
+  della singola visita. Il paziente la scrive, il medico la rilegge se il broker non l'ha consegnata.
+  Campi: `payload`, `updatedAt`. Un documento per visita.
+- `selfbackup/{topicId}_{struttura}`: lo stato completo della struttura, visite Centro comprese, cifrato con
+  il Codice Stanza. Un solo documento per struttura, sovrascritto a ogni salvataggio (al massimo una volta al
+  minuto). Serve a ripristinare un dispositivo nuovo.
+- `urgent/{topicId}_{struttura}`: l'ultimo evento di seconda opinione urgente (richiesta, annullamento,
+  accettazione, rifiuto), cifrato. Il ricevente lo applica solo se ha meno di 5 minuti e non lo ha già visto.
+- Le regole non permettono né di elencare le raccolte né di cancellare un documento dal client. Per questo
+  i documenti di `consent` si accumulano, uno per visita. Una procedura di pulizia è ancora da fare.
 - Nel database non compaiono in chiaro né nomi, né date, né note dei pazienti. Il `topicId` è un hash
   (SHA-256) del Codice Stanza.
 - Le visite Centro non escono mai dal dispositivo e quindi non entrano nella coda.
