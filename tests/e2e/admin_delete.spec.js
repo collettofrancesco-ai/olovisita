@@ -121,6 +121,19 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(dopoRicarica.errore).toContain('non valida');
   });
 
+  test('nel pannello aperto dentro l app, Codice Stanza e attiva/disattiva account sono nascosti', async ({ page }) => {
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    await page.goto('/?admin=1&embedded=1');
+    const esito = await page.evaluate(() => {
+      const elementi = [...document.querySelectorAll('.admin-sensitive')];
+      return { n: elementi.length, visibili: elementi.filter(e => getComputedStyle(e).display !== 'none').length };
+    });
+    expect(esito.n).toBeGreaterThan(0);
+    expect(esito.visibili).toBe(0);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {

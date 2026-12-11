@@ -1282,6 +1282,9 @@
         #admin-dashboard-section #admin-control-key-section,
         #admin-dashboard-section #admin-control-unlocked-badge,
         #admin-dashboard-section .admin-control-gated { background: #fff; }
+        /* Pannello admin aperto dentro l'app (?admin=1&embedded=1): nascoste le azioni che cambiano
+           tutte le strutture (Codice Stanza, attiva/disattiva account), da confermare una per una. */
+        body.admin-embedded .admin-sensitive { display: none !important; }
         #admin-dashboard-section #admin-section-facilities .login-card h6 { margin-top: .15rem; }
         #admin-dashboard-section #admin-section-facilities .admin-audit-filters {
             padding-top: .75rem;
@@ -2604,7 +2607,7 @@
                             <span class="small"><i class="bi bi-unlock-fill me-1 text-success"></i>Scrittura abilitata: gestione utenti e configurazione remota sono attive.</span>
                             <button class="btn btn-link btn-sm" onclick="forgetAdminControlKey()">Dimentica chiave di controllo</button>
                         </div>
-                        <div class="admin-control-gated login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #b71c1c;">
+                        <div class="admin-control-gated admin-sensitive login-card" style="cursor:default; max-width:none; display:none; border-left:4px solid #b71c1c;">
                             <h6 class="fw-bold mb-1"><i class="bi bi-key-fill me-1" style="color:#b71c1c;"></i>Codice Stanza (segreto di rete)</h6>
                             <p class="text-muted small mb-2">
                                 Da questo derivano topic MQTT e chiave di cifratura del canale Network tra le due
@@ -7372,7 +7375,7 @@
                             ${hasPwOverride ? '<span class="badge bg-info text-dark ms-1" style="font-size:.65em;">Password reimpostata</span>' : ''}
                             ${(ov.name || ov.spec) ? '<span class="badge bg-secondary ms-1" style="font-size:.65em;">Profilo modificato</span>' : ''}
                         </div>
-                        <button class="btn btn-sm ${active ? 'btn-outline-danger' : 'btn-outline-success'}"
+                        <button class="btn btn-sm admin-sensitive ${active ? 'btn-outline-danger' : 'btn-outline-success'}"
                             style="font-size:.7rem;" onclick="toggleAdminUserActive('${role}','${escapeAttr(u.username)}')">
                             ${active ? 'Disattiva' : 'Riattiva'}
                         </button>
@@ -8619,13 +8622,30 @@
             }
             if (adminControlPrivateCryptoKey) {
                 box.innerHTML = '<span class="text-success fw-semibold"><i class="bi bi-shield-check me-1"></i>Accesso amministratore attivo</span>'
-                    + ' <button class="btn btn-link btn-sm p-0 ms-2" onclick="sysAdminLogout()">Esci</button>';
+                    + ' <button class="btn btn-link btn-sm p-0 ms-2" onclick="sysAdminLogout()">Esci</button>'
+                    + (isSysAdminSession() ? '<div class="mt-2"><button class="btn btn-primary btn-sm" onclick="openAdminPanelInApp()"><i class="bi bi-gear me-1"></i>Pannello amministratore</button></div>' : '');
                 return;
             }
             box.innerHTML = '<details><summary class="text-muted">Accesso amministratore di sistema</summary>'
                 + '<div class="mt-2"><textarea id="sysadmin-key-input" class="form-control form-control-sm font-monospace mb-2" rows="3" placeholder="Incolla la chiave privata di controllo (JSON)" autocomplete="off"></textarea>'
                 + '<button class="btn btn-outline-secondary btn-sm" onclick="sysAdminLogin()">Accedi come amministratore</button>'
-                + '<div id="sysadmin-key-error" class="text-danger mt-1"></div></div></details>';
+                + '<div id="sysadmin-key-error" class="text-danger mt-1"></div></div></details>'
+                + (isSysAdminSession() ? '<div class="mt-2"><button class="btn btn-primary btn-sm" onclick="openAdminPanelInApp()"><i class="bi bi-gear me-1"></i>Pannello amministratore</button></div>' : '');
+        }
+
+        // Pannello amministratore a schermo intero dentro l'app (stesse funzioni di ?admin=1, senza
+        // Codice Stanza né attiva/disattiva account: vedi body.admin-embedded).
+        function openAdminPanelInApp() {
+            if (!isSysAdminSession()) return;
+            let wrap = document.getElementById('admin-app-wrap');
+            if (!wrap) {
+                wrap = document.createElement('div');
+                wrap.id = 'admin-app-wrap';
+                wrap.style.cssText = 'position:fixed;inset:0;z-index:2100;background:#fff;';
+                wrap.innerHTML = '<button class="btn btn-dark btn-sm" style="position:absolute;right:12px;top:12px;z-index:2101;" onclick="document.getElementById(\'admin-app-wrap\').remove()"><i class="bi bi-x-lg me-1"></i>Chiudi</button>'
+                    + '<iframe src="' + location.pathname + '?admin=1&embedded=1" style="width:100%;height:100%;border:0;"></iframe>';
+                document.body.appendChild(wrap);
+            }
         }
 
         function sysAdminLogout() {
@@ -16452,6 +16472,7 @@ ${canCancel ? `<button class="btn btn-outline-danger btn-sm py-0 ms-auto" onclic
             // Vista amministratore: bypassa interamente login/dashboard delle strutture, mostra
             // solo la vista in sola lettura dei dati di entrambe (vedi initAdminView).
             if (isAdminViewMode()) {
+                if (new URLSearchParams(location.search).get('embedded') === '1') document.body.classList.add('admin-embedded');
                 document.getElementById('login-overlay').style.display = 'none';
                 document.getElementById('admin-view-overlay').style.display = 'flex';
                 lockBackgroundForPatientView();
