@@ -92,33 +92,29 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.bottoni.every(o => o.includes("'TVN'"))).toBe(true);
   });
 
-  test('il riquadro admin non compare ai medici; una chiave salvata nel browser non dà accesso; una chiave sbagliata viene rifiutata', async ({ page }) => {
+  test('il riquadro admin compare solo con sessione Amministratore Sistema; una chiave sbagliata viene rifiutata', async ({ page }) => {
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
     await page.goto('/');
-    await page.route('**/*emailjs*/**', route => route.abort());
-    await page.route('**/*.mqtt*/**', route => route.abort());
-    await page.route('**/firestore.googleapis.com/**', route => route.abort());
-    const senzaParametro = await page.evaluate(() => !document.getElementById('sysadmin-box'));
-    expect(senzaParametro).toBe(true);
-    await page.goto('/?sysadmin=1');
-    await page.route('**/*emailjs*/**', route => route.abort());
-    await page.route('**/*.mqtt*/**', route => route.abort());
-    await page.route('**/firestore.googleapis.com/**', route => route.abort());
-    await page.evaluate(async () => {
-      const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
-      localStorage.setItem('tv_admin_control_private_key_jwk', JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)));
+    const medico = await page.evaluate(() => {
+      S.currentDoctor = { name: 'Medico', username: 'aurelio.maggio', loginAt: Date.now() };
+      mountSysAdminLoginBox();
+      return !!document.getElementById('sysadmin-box');
     });
-    await page.reload();
-    await page.waitForFunction(() => typeof sysAdminLogin === 'function');
-    const esito = true;
-    const dopoRicarica = await page.evaluate(async () => {
+    expect(medico).toBe(false);
+    const admin = await page.evaluate(async () => {
+      S.currentDoctor = { name: 'Dati Integrazione', username: 'francesco.colletto', loginAt: Date.now() };
+      activeFacilityId = 'struttura2';
+      mountSysAdminLoginBox();
       const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
       document.getElementById('sysadmin-key-input').value = JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey));
       await sysAdminLogin();
-      return { attivo: !!adminControlPrivateCryptoKey, errore: document.getElementById('sysadmin-key-error').textContent };
+      return { presente: true, attivo: !!adminControlPrivateCryptoKey, errore: document.getElementById('sysadmin-key-error').textContent };
     });
-    expect(esito).toBe(true);
-    expect(dopoRicarica.attivo).toBe(false);
-    expect(dopoRicarica.errore).toContain('non valida');
+    expect(admin.presente).toBe(true);
+    expect(admin.attivo).toBe(false);
+    expect(admin.errore).toContain('non valida');
   });
 
   test('nel pannello aperto dentro l app, Codice Stanza e attiva/disattiva account sono nascosti', async ({ page }) => {

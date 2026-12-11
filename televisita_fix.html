@@ -8620,11 +8620,11 @@
             return !!user && user.role === 'Amministratore Sistema';
         }
 
-        // Riquadro della chiave di controllo: visibile solo all'amministratore di sistema connesso
-        // (o con ?sysadmin=1 nell'indirizzo, per l'accesso prima del login), mai ai medici.
+        // Riquadro della chiave di controllo: visibile solo all'amministratore di sistema connesso.
+        // Mai prima del login, mai ai medici, mai dopo il logout.
         function mountSysAdminLoginBox() {
             let box = document.getElementById('sysadmin-box');
-            const apertoDaAdmin = new URLSearchParams(location.search).has('sysadmin') || isSysAdminSession();
+            const apertoDaAdmin = isSysAdminSession();
             if (!apertoDaAdmin && !adminControlPrivateCryptoKey) {
                 if (box) box.remove();
                 return;
@@ -9808,7 +9808,6 @@ function pushBrowserNotif(title, body, tag) {
 
         function logout() {
             adminControlPrivateCryptoKey = null; // l'accesso amministratore dura solo finché la scheda è aperta e non si esce
-            mountSysAdminLoginBox();
             if (S.currentDoctor && S.currentDoctor.username) {
                 recordAuditEvent(S.currentDoctor.username, S.currentDoctor.name, 'logout');
             }
@@ -9827,6 +9826,7 @@ function pushBrowserNotif(title, body, tag) {
             // dichiarazione di isDoctorAuthenticated per il quadro completo del problema.
             isDoctorAuthenticated = false;
             S.currentDoctor = null;
+            mountSysAdminLoginBox();
             try { localStorage.removeItem('tv_session'); } catch (_) { }
             S.immReq = null; S.immRoom = null; S.activeRoom = null; S.immReqSender = null;
             toggleNotifPanel(false);
