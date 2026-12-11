@@ -26,6 +26,13 @@ async function apriStruttura(browser, role, code) {
   return { context, page };
 }
 
+// Il test scrive sul database Firestore reale, e le regole non permettono di cancellare i documenti.
+// Quindi gira solo se esplicitamente richiesto (TV_FIRESTORE_TEST=1), e idealmente contro un database
+// di prova, mai in produzione senza una pulizia pianificata.
+const FIRESTORE_TEST_OK = process.env.TV_FIRESTORE_TEST === '1';
+
+test.skip(!FIRESTORE_TEST_OK, 'Scrive su Firestore reale: impostare TV_FIRESTORE_TEST=1 per eseguirlo');
+
 test('una visita programmata da Struttura 2 arriva a Struttura 1 via Firestore, e la coda si svuota dopo la conferma', async ({ browser }) => {
   test.setTimeout(120000);
   const runId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
