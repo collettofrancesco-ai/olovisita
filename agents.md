@@ -276,12 +276,28 @@ controllo. Ogni televisita importata passa ora da questa validazione (id su char
 sicuro, status nella whitelist nota, time/date su formato atteso) prima di entrare in
 `S.televisite`; per un backup generato da questa stessa app è un no-op trasparente.
 
-### 5.5 Password: SHA-256 + stretching PBKDF2, mai testo in chiaro
+### 5.5 Password: Firebase Authentication (transizione), mai testo in chiaro
 
-`computeStoredPasswordHash(password, username)` — PBKDF2 100.000 iterazioni sopra
-SHA-256, salt = username. **Mai** calcolare a mano `sha256Hex()` da solo per un
-`passwordHash`. Hash hardcoded in `FACILITIES` per utente. Mai testo in chiaro in
-localStorage, MQTT o log.
+Dal 11/12/2026 le password dei medici passano da **Firebase Authentication** (email e password,
+progetto `olovisita`). Il login chiama `signInWithPassword` via REST con la chiave web pubblica;
+il recupero passa da `sendOobCode` (email di reset all'indirizzo del medico).
+
+- **Transizione (in vigore)**: `submitLoginInner` prova prima Firebase, se l'email del medico è
+  nota. Se Firebase non accetta la password, resta valido il vecchio controllo
+  (`computeStoredPasswordHash`, PBKDF2 100.000 iterazioni sopra SHA-256, salt = username, hash
+  in `FACILITIES`). Quando il vecchio controllo riesce, l'app crea l'account Firebase con la
+  stessa password (`signUp`): la migrazione è automatica, senza email.
+- **Email dei medici**: non stanno nel sorgente. Viaggiano nell'override utente del canale di
+  controllo (§6), firmate ECDSA e cifrate con il Codice Stanza. Inserite dal pannello "Gestione
+  utenti", campo "Email dei medici".
+- **Chiamate Firebase**: `firebaseAuthCall` ha un timeout di 4 secondi. Se la rete non risponde,
+  il login ricade sul vecchio controllo: un medico non resta mai fuori per un disservizio.
+- **Da rimuovere a migrazione completa**: hash in `FACILITIES`, `computeStoredPasswordHash` e il
+  ramo `legacyOk`. Va fatto solo quando tutti i medici hanno effettuato un accesso Firebase.
+- **Reset admin**: `Reimposta` imposta un hash nel canale di controllo, quindi vale solo per il
+  vecchio controllo. Per chi ha già un account Firebase, il reset va fatto dal link via email.
+- Mai testo in chiaro in localStorage, MQTT, database o log. Le password non passano mai dal
+  database né dal canale: le gestisce Firebase.
 
 ### 5.6 localStorage cifrato a riposo
 
@@ -407,18 +423,29 @@ Il pannello admin ha, oltre al canale di lettura backup (§12), un canale di **s
 in direzione OPPOSTA (admin → struttura), per gestione utenti reale e configurazione
 remota senza toccare il sorgente:
 
+- **Database (dal 11/12/2026)**: ogni messaggio viene anche scritto nella raccolta `ctl`,
+  documento `{topicId}_{struttura}`, cifrato con il Codice Stanza come la coda visite (§10). Le
+  strutture lo leggono al login e ogni minuto (`pullControlFromDb`), con le stesse verifiche
+  firma e `updatedAt` del canale MQTT. Il database è la copia principale; MQTT resta un canale
+  in più, se connesso.
 - **Topic**: `ADMIN_BACKUP_TOPIC + '/control/' + role` (uno per struttura), `retain:true`.
-- **Payload in chiaro ma firmato ECDSA P-256** (non serve confidenzialità: i
-  `passwordHash` sono comunque già visibili nel sorgente pubblico) — una SECONDA coppia di
+- **Payload firmato ECDSA P-256**, cifrato nel database. Non serve confidenzialità sul canale
+  MQTT (il payload è in chiaro ma firmato; i `passwordHash` del vecchio controllo sono nel
+  sorgente pubblico, le password Firebase no) — una SECONDA coppia di
   chiavi, separata da quella ECDH dei backup. Si firma/verifica la stringa JSON esatta
   come trasmessa (`envelope.data`), mai una ricostruzione lato ricevente.
 - **Chiavi**: generate da `TeleVisita_Admin/generate_control_key.js`. Pubblica →
   `ADMIN_CONTROL_PUBLIC_KEY_JWK` hardcoded (riga 4208). Privata →
   `TeleVisita_Admin/admin_control_private_key.DO_NOT_SHARE.json`, incollata nel pannello
   admin in un campo separato e opzionale ("Chiave di controllo").
-- **Cosa può fare**: attivare/disattivare un account, resettare una password (con
-  "Applica subito" dalle richieste inviate dal medico), aggiornare nome/specializzazione,
-  config EmailJS/intervallo di backup per struttura, ruotare il Codice Stanza (§5.1).
+- **Cosa può fare**: attivare/disattivare un account, aggiornare nome/specializzazione e
+  email (per il recupero password), config EmailJS/intervallo di backup per struttura,
+  ruotare il Codice Stanza (§5.1). Il reset della password dal canale vale solo per il vecchio
+  controllo (§5.5); per chi ha un account Firebase il reset è via email.
+- **Accesso dall'app**: l'accesso Amministratore Sistema (ruolo sull'account, chiave di
+  controllo inserita nella scheda) apre "Gestione utenti" e "Elimina" visite. Codice Stanza
+  resta solo nel pannello `?admin=1`. Il pannello incorporato riceve la chiave in memoria, mai
+  salvata.
 - **Fail-open al login** (scelta esplicita): `submitLogin` attende max 1.5s un eventuale
   override prima di validare le credenziali; se il canale non risponde, si procede con le
   sole credenziali hardcoded — un account disattivato potrebbe quindi accedere durante un

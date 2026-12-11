@@ -6,6 +6,9 @@ chiude il PC subito dopo. Il broker MQTT pubblico non conserva i messaggi retain
 sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
 
 ## Dati nel database
+- `ctl/{topicId}_{struttura}`: le modifiche di controllo dell'amministratore (attivazione account, nome
+  e specializzazione, email dei medici, configurazione). Sono cifrate con il Codice Stanza e firmate
+  ECDSA. Le strutture le leggono al login e ogni minuto.
 - `outbox/{topicId}_{struttura}`: la coda di una struttura, cioè le visite Network non ancora confermate.
   Campi: `payload` (testo cifrato AES-GCM con il Codice Stanza), `updatedAt` (data di scrittura).
 - `ack/{topicId}_{struttura}`: le conferme di ricezione, cifrate con il Codice Stanza.
@@ -14,15 +17,31 @@ sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
   (SHA-256) del Codice Stanza.
 - Le visite Centro non escono mai dal dispositivo e quindi non entrano nella coda.
 
+## Autenticazione dei medici (Firebase Authentication)
+- Dal 11/12/2026 le password dei medici sono gestite da Firebase Authentication (email e password).
+  Firebase conserva l'hash della password, non la password in chiaro.
+- Le email dei medici non sono nel sorgente. Viaggiano cifrate nella raccolta `ctl` e vengono
+  inserite dall'amministratore dal pannello "Gestione utenti".
+- Per la transizione, il vecchio controllo (hash PBKDF2 nel sorgente pubblico) resta attivo finché
+  ogni medico non ha effettuato un accesso Firebase. Alla prima connessione riuscita l'account viene
+  creato con la stessa password.
+- Il recupero password è via email, con il link inviato da Firebase all'indirizzo del medico.
+- Le chiamate a Firebase Authentication da browser usano la chiave web pubblica del progetto, che
+  da sola non permette di leggere o modificare dati.
+
 ## Fornitore e luogo
 - Firebase (Google), progetto `olovisita`, piano Spark (gratuito).
 - Database Firestore in regione `europe-west3` (Francoforte). La località è fissa e non si può cambiare.
 - Gemini in Firebase e Google Analytics sono disattivati.
 - I backup programmati non sono attivi: richiedono il piano Blaze.
 - Da verificare: l'accordo sul trattamento dei dati (DPA) con Google per Firebase, a cura del titolare.
+- Firebase Authentication attivato con il solo metodo email e password.
 
 ## Accesso
-- Nessun login. Il client legge e scrive senza identità.
+- Le visite e le modifiche di controllo non richiedono identità: il client legge e scrive con il Codice
+  Stanza, come descritto sopra.
+- I medici accedono con Firebase Authentication (vedi sezione dedicata). L'accesso al sistema resta
+  comunque legato alla conoscenza del Codice Stanza.
 - Le regole (`firebase/firestore.rules`) accettano solo i percorsi `outbox`/`ack` con un ID nel formato
   atteso, e solo le operazioni di lettura per documento e di scrittura. Non è possibile elencare le
   collezioni, né cancellare, né leggere altri percorsi.
@@ -41,7 +60,19 @@ sta su un database. Lo scambio in tempo reale resta su MQTT, come prima.
 4. **Polling.** Ogni struttura legge la coda dell'altra ogni 60 secondi quando è aperta. Le letture
    crescono con il numero di schede aperte.
 
+## Rischi residui sull'autenticazione
+5. **Registrazioni libere.** Chiunque conosca la chiave web del progetto può creare un account Firebase
+   con un'email qualsiasi. Non dà accesso ai dati, perché l'app controlla comunque username e Codice
+   Stanza. Va comunque eliminato dal lato del titolare con il passaggio a un modello in cui gli account
+   sono creati solo dall'amministratore.
+6. **Email nel database.** Le email dei medici sono dati personali. Sono cifrate con il Codice Stanza,
+   ma chi conosce il Codice Stanza può leggerle.
+7. **Transizione.** Finché il vecchio controllo è attivo, le password restano anche nel sorgente
+   pubblico sotto forma di hash PBKDF2. Vanno rimosse quando tutti i medici hanno migrato.
+
 ## Decisioni richieste al titolare
 - Accettare il rischio 1 per la fase attuale, oppure chiedere l'autenticazione per struttura.
 - Decidere la procedura di pulizia dei documenti confermati (rischio 2).
 - Confermare il piano Spark o passare a Blaze, con il costo mensile.
+- Decidere quando rimuovere il vecchio controllo delle password (rischio 7).
+- Decidere se limitare la creazione degli account a un intervento dell'amministratore (rischio 5).
