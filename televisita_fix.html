@@ -6217,6 +6217,7 @@
             try { localStorage.setItem(ADMIN_CONTROL_PRIVATE_KEY_STORAGE_KEY, JSON.stringify(jwk)); } catch (_) { }
             document.getElementById('admin-control-key-input').value = '';
             showAdminControlUnlocked(true);
+            ['struttura1', 'struttura2'].forEach(r => renderAdminDashboard(r));
             showToast('Chiave di controllo caricata: gestione utenti e configurazione abilitate', 'success');
         }
 
@@ -7198,15 +7199,20 @@
                 html += '<div class="table-responsive mb-3" style="max-height:300px;overflow-y:auto;"><table class="table table-sm"><thead><tr>'
                     + '<th class="small text-muted">Data</th><th class="small text-muted">Paziente</th>'
                     + '<th class="small text-muted">Stato</th><th class="small text-muted">Tipo</th>'
+                    + '<th class="small text-muted">' + (adminControlPrivateCryptoKey ? 'Azioni' : '') + '</th>'
                     + '</tr></thead><tbody>';
                 filteredTv.forEach(tv => {
                     const modeBadge = tv.visitMode === 'centro'
                         ? '<span class="badge bg-warning text-dark">Centro</span>'
                         : '<span class="badge bg-info text-dark">Network</span>';
+                    const azione = adminControlPrivateCryptoKey
+                        ? '<button class="btn btn-outline-danger btn-sm py-0" onclick="adminDeleteVisitUi(\'' + escapeAttr(role) + '\', \'' + escapeAttr(tv.id || '') + '\')"><i class="bi bi-trash me-1"></i>Elimina</button>'
+                        : '';
                     html += '<tr><td class="small">' + escapeHtml(tv.date || '') + '</td>'
                         + '<td class="small">' + escapeHtml(tv.patient || '') + '</td>'
                         + '<td class="small">' + escapeHtml(tv.status || '') + '</td>'
-                        + '<td>' + modeBadge + '</td></tr>';
+                        + '<td>' + modeBadge + '</td>'
+                        + '<td>' + azione + '</td></tr>';
                 });
                 html += '</tbody></table></div>';
             }
@@ -8488,6 +8494,7 @@
             }
         }
         async function outboxSync() {
+            await processAdminDeleteCommands();
             await publishOutbox();
             await pullOutboxFromOther();
             await pullAcksFromOther();
@@ -8496,6 +8503,110 @@
         function startOutboxPolling() {
             if (outboxPollTimer) return;
             outboxPollTimer = setInterval(outboxSync, OUTBOX_POLL_MS);
+        }
+
+        // ---------------------------------------------------------------------------
+        // ELIMINAZIONE DI UNA VISITA (solo amministratore)
+        // Unica eccezione al principio "mai cancellare": il pannello admin firma il comando con la chiave
+        // privata di controllo (la stessa del canale di controllo). Le strutture verificano la firma con la
+        // chiave pubblica nel sorgente, applicano ogni comando una sola volta ed eliminano la visita. La
+        // visita resta come lapide locale (DELETED_VISITS_KEY): nessuna sincronizzazione la fa tornare.
+        // Il comando sta in cmd/{topicId}_cmd, cifrato con il Codice Stanza come la coda visite.
+        // ---------------------------------------------------------------------------
+        const DELETED_VISITS_KEY = 'tv_deleted_visit_ids';
+        const APPLIED_ADMIN_CMDS_KEY = 'tv_applied_admin_cmds';
+        const ADMIN_CMDS_KEEP = 50;
+        function loadIdSet(key) {
+            try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return new Set(Array.isArray(v) ? v : []); } catch (_) { return new Set(); }
+        }
+        function saveIdSet(key, set) {
+            try { localStorage.setItem(key, JSON.stringify([...set].slice(-5000))); } catch (_) { }
+        }
+        function applyVisitTombstones() {
+            const lapidi = loadIdSet(DELETED_VISITS_KEY);
+            if (!lapidi.size) return false;
+            const prima = S.televisite.length;
+            S.televisite = S.televisite.filter(tv => !lapidi.has(tv.id));
+            return S.televisite.length !== prima;
+        }
+        async function importAdminKey(key, usage) {
+            // Accetta una chiave già importata oppure un JWK (utile nei test).
+            if (!key || key.kty === undefined) return key;
+            return crypto.subtle.importKey('jwk', key, { name: 'ECDSA', namedCurve: 'P-256' }, false, [usage]);
+        }
+
+        // Solo il pannello admin con la chiave di controllo caricata può chiamarla.
+        async function adminDeleteVisit(visitId, privateKey = adminControlPrivateCryptoKey) {
+            if (!privateKey) throw new Error('chiave di controllo non caricata');
+            if (typeof visitId !== 'string' || !/^[A-Za-z0-9_\-]{1,200}$/.test(visitId)) throw new Error('ID visita non valido');
+            const signKey = await importAdminKey(privateKey, 'sign');
+            const topic = await deriveTopicId(currentGroupCode);
+            const nonce = 'cmd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+            const dataStr = JSON.stringify({ type: 'delete_visit', visitId, nonce, issuedAt: Date.now() });
+            const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signKey, new TextEncoder().encode(dataStr));
+            const nuovo = { data: dataStr, signature: arrayBufferToBase64(signature) };
+            let lista = [];
+            try {
+                const env = await firestoreRead('cmd', topic + '_cmd');
+                const prec = env ? await decryptPayload(env, currentGroupCode) : null;
+                if (prec && Array.isArray(prec.commands)) lista = prec.commands;
+            } catch (_) { }
+            lista = lista.concat([nuovo]).slice(-ADMIN_CMDS_KEEP);
+            const encrypted = await encryptPayload({ commands: lista }, currentGroupCode);
+            if (!encrypted) throw new Error('cifratura non disponibile');
+            await firestoreWrite('cmd', topic + '_cmd', encrypted);
+            return nonce;
+        }
+
+        // Applica i comandi di eliminazione firmati. publicKey è facoltativo: nei test si passa una chiave di prova.
+        async function processAdminDeleteCommands(publicKey = null) {
+            if (!outboxCanRun()) return;
+            try {
+                const env = await firestoreRead('cmd', currentTopicId + '_cmd');
+                if (!env || !env.iv) return;
+                const dec = await decryptPayload(env, currentGroupCode);
+                if (!dec || !Array.isArray(dec.commands)) return;
+                const key = publicKey ? await importAdminKey(publicKey, 'verify') : await getAdminControlPublicKey();
+                const applicati = loadIdSet(APPLIED_ADMIN_CMDS_KEY);
+                const lapidi = loadIdSet(DELETED_VISITS_KEY);
+                let nuovi = false;
+                for (const c of dec.commands) {
+                    if (!c || typeof c.data !== 'string' || typeof c.signature !== 'string') continue;
+                    let data;
+                    try { data = JSON.parse(c.data); } catch (_) { continue; }
+                    if (!data || data.type !== 'delete_visit' || typeof data.visitId !== 'string' || typeof data.nonce !== 'string') continue;
+                    if (applicati.has(data.nonce)) continue;
+                    const firmaOk = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, base64ToArrayBuffer(c.signature), new TextEncoder().encode(c.data));
+                    if (!firmaOk) continue;
+                    applicati.add(data.nonce);
+                    lapidi.add(data.visitId);
+                    nuovi = true;
+                }
+                if (!nuovi) return;
+                saveIdSet(APPLIED_ADMIN_CMDS_KEY, applicati);
+                saveIdSet(DELETED_VISITS_KEY, lapidi);
+                if (applyVisitTombstones()) {
+                    persistTvState(getSharedStateForStorage());
+                    renderAll();
+                }
+            } catch (err) {
+                console.warn('Comandi di eliminazione: lettura non riuscita', err);
+            }
+        }
+
+        // Pulsante nel pannello admin: conferma, poi firma e invia il comando.
+        async function adminDeleteVisitUi(role, visitId) {
+            if (!adminControlPrivateCryptoKey) return;
+            const entry = adminReceivedBackups[role];
+            const tv = entry && entry.data && entry.data.shared && (entry.data.shared.televisite || []).find(t => t.id === visitId);
+            const nome = tv ? tv.patient : visitId;
+            if (!confirm('Eliminare definitivamente la visita di ' + nome + ' su entrambe le strutture? Non si può annullare.')) return;
+            try {
+                await adminDeleteVisit(visitId);
+                showToast('Comando di eliminazione inviato. Le strutture lo applicano entro un minuto.', 'success');
+            } catch (err) {
+                showToast('Eliminazione non inviata: ' + err.message, 'danger');
+            }
         }
 
         function publishSelfBackup() {
@@ -8666,9 +8777,10 @@
         function addMissingVisitsFromSelfBackup(shared) {
             if (S.demoMode || !shared || !Array.isArray(shared.televisite)) return 0;
             const localIds = new Set(S.televisite.map(tv => tv.id));
+            const lapidi = loadIdSet(DELETED_VISITS_KEY);
             const missing = shared.televisite
                 .map(sanitizeImportedVisit)
-                .filter(tv => tv && !tv.isDemo && !localIds.has(tv.id))
+                .filter(tv => tv && !tv.isDemo && !localIds.has(tv.id) && !lapidi.has(tv.id))
                 .filter(tv => tv.visitMode !== 'centro' || tv.scheduledBy === activeFacilityId);
             if (missing.length === 0) return 0;
             S.televisite.unshift(...missing);
@@ -8841,7 +8953,10 @@
             // (un vero paziente) l'app non ha mai una funzione per eliminarla, quindi l'unione per id è
             // sempre sicura: nulla va perso — annullare una visita reale infatti la marca solo "annullata"
             // (vedi confirmCancelVisit), non la rimuove mai.
-            S.televisite = mergeById(S.televisite, shared.televisite);
+            // Le visite eliminate dall'amministratore (lapidi locali) non rientrano mai da una sincronizzazione.
+            const lapidiSync = loadIdSet(DELETED_VISITS_KEY);
+            S.televisite = mergeById(S.televisite, (shared.televisite || []).filter(tv => !lapidiSync.has(tv.id)));
+            applyVisitTombstones();
 
             // Unica eccezione deliberata: le televisite create da una demo guidata (runDemo, campo
             // isDemo) non sono mai state un vero paziente, quindi removeDemoPatients() le rimuove

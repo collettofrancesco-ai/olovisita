@@ -28,6 +28,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt is timestamp;
     }
 
+    // cmd/{topicId}_cmd: comandi firmati dell'amministratore (eliminazione di una visita), cifrati.
+    // Il database non verifica la firma: la verificano le strutture con la chiave pubblica nel sorgente.
+    match /cmd/{docId} {
+      allow get: if docId.matches('^[a-f0-9]{8,64}_cmd$');
+      allow create, update: if docId.matches('^[a-f0-9]{8,64}_cmd$')
+        && request.resource.data.keys().hasOnly(['payload', 'updatedAt'])
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 200000
+        && request.resource.data.updatedAt is timestamp;
+    }
+
     // Tutto il resto: chiuso.
     match /{document=**} {
       allow read, write: if false;

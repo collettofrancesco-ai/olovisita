@@ -1,0 +1,79 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+const { loginBypass } = require('./helpers');
+
+// Eliminazione di una visita da parte dell'amministratore. Firestore è sostituito da una memoria
+// locale della pagina; le firme sono vere (ECDSA P-256), con chiavi di prova al posto di quella di produzione.
+// Dati sintetici: nessun paziente reale.
+
+const visit = (over) => ({
+  id: 'TVX', patient: 'Paziente Sintetico', date: '2026-12-20', time: '10:00',
+  status: 'programmata', visitMode: 'network', scheduledBy: 'struttura2', type: 'programmata',
+  consentStatus: 'firmato', ...over
+});
+
+test.describe('Eliminazione di una visita (solo amministratore)', () => {
+
+  test('un comando firmato elimina la visita, e la lapide impedisce che torni', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const esito = await page.evaluate(async (v) => {
+      // Firestore finto: stesso formato di firestoreRead/firestoreWrite (il payload è già cifrato).
+      const archivio = {};
+      window.firestoreWrite = async (collezione, id, cifrato) => { archivio[collezione + '/' + id] = JSON.parse(JSON.stringify(cifrato)); };
+      window.firestoreRead = async (collezione, id) => archivio[collezione + '/' + id] || null;
+
+      currentTopicId = await deriveTopicId(currentGroupCode);
+      const kpAdmin = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      const kpAltro = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+      const privAdmin = await crypto.subtle.exportKey('jwk', kpAdmin.privateKey);
+      const pubAdmin = await crypto.subtle.exportKey('jwk', kpAdmin.publicKey);
+      const privAltro = await crypto.subtle.exportKey('jwk', kpAltro.privateKey);
+
+      S.televisite = [
+        { ...v, id: 'TVA', patient: 'Da eliminare' },
+        { ...v, id: 'TVB', patient: 'Da tenere' }
+      ];
+
+      // 1) Comando firmato con la chiave giusta: TVA deve sparire.
+      await adminDeleteVisit('TVA', privAdmin);
+      await processAdminDeleteCommands(pubAdmin);
+      const dopoPrimo = S.televisite.map(t => t.id);
+
+      // 2) Una copia vecchia di TVA (es. da un'altra struttura) non deve rientrare.
+      const aggiunte = addMissingVisitsFromSelfBackup({ televisite: [{ ...v, id: 'TVA', patient: 'Copia vecchia' }] });
+
+      // 3) Comando firmato con la chiave sbagliata: TVB deve restare.
+      await adminDeleteVisit('TVB', privAltro);
+      await processAdminDeleteCommands(pubAdmin);
+      const dopoFalso = S.televisite.map(t => t.id);
+
+      // 4) Stesso comando elaborato due volte: nessun errore, nessun effetto nuovo.
+      await processAdminDeleteCommands(pubAdmin);
+      const dopoRipetizione = S.televisite.map(t => t.id);
+
+      // 5) ID non valido: rifiutato prima di firmare.
+      let rifiutato = false;
+      try { await adminDeleteVisit('../x', privAdmin); } catch (_) { rifiutato = true; }
+
+      const lapidi = JSON.parse(localStorage.getItem('tv_deleted_visit_ids') || '[]');
+      return { dopoPrimo, aggiunte, dopoFalso, dopoRipetizione, rifiutato, lapidi };
+    }, visit({}));
+
+    expect(esito.dopoPrimo).toEqual(['TVB']);
+    expect(esito.aggiunte).toBe(0);
+    expect(esito.dopoFalso).toEqual(['TVB']);
+    expect(esito.dopoRipetizione).toEqual(['TVB']);
+    expect(esito.rifiutato).toBe(true);
+    expect(esito.lapidi).toContain('TVA');
+    expect(esito.lapidi).not.toContain('TVB');
+  });
+
+  test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
+    await loginBypass(page, 'struttura2');
+    const rifiuto = await page.evaluate(async () => {
+      adminControlPrivateCryptoKey = null;
+      try { await adminDeleteVisit('TVA'); return 'inviato'; } catch (e) { return e.message; }
+    });
+    expect(rifiuto).toContain('chiave di controllo');
+  });
+});
