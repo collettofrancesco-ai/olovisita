@@ -8638,14 +8638,40 @@
             if (adminControlPrivateCryptoKey) {
                 box.innerHTML = '<span class="text-success fw-semibold"><i class="bi bi-shield-check me-1"></i>Accesso amministratore attivo</span>'
                     + ' <button class="btn btn-link btn-sm p-0 ms-2" onclick="sysAdminLogout()">Esci</button>'
-                    + (isSysAdminSession() ? '<div class="mt-2"><button class="btn btn-primary btn-sm" onclick="openAdminPanelInApp()"><i class="bi bi-gear me-1"></i>Pannello amministratore</button></div>' : '');
+                    + (isSysAdminSession() ? '<div class="mt-2"><button class="btn btn-primary btn-sm" onclick="openAdminPanelInApp()"><i class="bi bi-gear me-1"></i>Pannello amministratore</button> <button class="btn btn-outline-primary btn-sm" onclick="openAdminUsersInApp()"><i class="bi bi-people me-1"></i>Gestione utenti</button></div>' : '');
                 return;
             }
             box.innerHTML = '<details><summary class="text-muted">Accesso amministratore di sistema</summary>'
                 + '<div class="mt-2"><textarea id="sysadmin-key-input" class="form-control form-control-sm font-monospace mb-2" rows="3" placeholder="Incolla la chiave privata di controllo (JSON)" autocomplete="off"></textarea>'
                 + '<button class="btn btn-outline-secondary btn-sm" onclick="sysAdminLogin()">Accedi come amministratore</button>'
                 + '<div id="sysadmin-key-error" class="text-danger mt-1"></div></div></details>'
-                + (isSysAdminSession() ? '<div class="mt-2"><button class="btn btn-primary btn-sm" onclick="openAdminPanelInApp()"><i class="bi bi-gear me-1"></i>Pannello amministratore</button></div>' : '');
+                + (isSysAdminSession() ? '<div class="mt-2"><button class="btn btn-primary btn-sm" onclick="openAdminPanelInApp()"><i class="bi bi-gear me-1"></i>Pannello amministratore</button> <button class="btn btn-outline-primary btn-sm" onclick="openAdminUsersInApp()"><i class="bi bi-people me-1"></i>Gestione utenti</button></div>' : '');
+        }
+
+        // Gestione utenti nell'app (solo Amministratore Sistema): usa le stesse funzioni del pannello,
+        // senza aprirlo. Scrive sul canale di controllo con la chiave in memoria. Il Disattiva resta
+        // nascosto (body.admin-embedded non serve: la classe admin-sensitive è nascosta qui sotto).
+        function openAdminUsersInApp() {
+            if (!isSysAdminSession()) return;
+            let wrap = document.getElementById('admin-users-wrap');
+            if (!wrap) {
+                wrap = document.createElement('div');
+                wrap.id = 'admin-users-wrap';
+                wrap.style.cssText = 'position:fixed;inset:0;z-index:2100;background:#f5f7fa;overflow:auto;padding:24px;';
+                wrap.innerHTML = '<div class="d-flex justify-content-between align-items-center mb-3">'
+                    + '<h5 class="fw-bold mb-0"><i class="bi bi-people me-2"></i>Gestione utenti</h5>'
+                    + '<button class="btn btn-dark btn-sm" onclick="document.getElementById(\'admin-users-wrap\').remove()"><i class="bi bi-x-lg me-1"></i>Chiudi</button></div>'
+                    + (adminControlPrivateCryptoKey ? '' : '<div class="alert alert-warning small">Per modificare gli utenti serve la chiave di controllo: inseriscila nel riquadro in basso a destra.</div>')
+                    + '<div class="row g-3">'
+                    + '<div class="col-md-6"><h6 class="fw-semibold">Centro Tunisia</h6><div id="admin-users-struttura1"></div></div>'
+                    + '<div class="col-md-6"><h6 class="fw-semibold">Ospedale Vincenzo Cervello</h6><div id="admin-users-struttura2"></div></div>'
+                    + '</div>'
+                    + '<style>#admin-users-wrap .admin-sensitive { display: none !important; }</style>';
+                document.body.appendChild(wrap);
+            }
+            if (!adminMqttClient || !adminMqttClient.connected) connectAdminMqtt(0);
+            renderAdminUserManagement('struttura1');
+            renderAdminUserManagement('struttura2');
         }
 
         // Pannello amministratore a schermo intero dentro l'app (stesse funzioni di ?admin=1, senza

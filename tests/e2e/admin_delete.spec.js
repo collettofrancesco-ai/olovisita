@@ -177,6 +177,25 @@ test.describe('Eliminazione di una visita (solo amministratore)', () => {
     expect(esito.dopo).toBe(true);
   });
 
+  test('Gestione utenti nell app: elenco utenti visibile, Disattiva nascosto', async ({ page }) => {
+    await page.route('**/*emailjs*/**', route => route.abort());
+    await page.route('**/*.mqtt*/**', route => route.abort());
+    await page.route('**/firestore.googleapis.com/**', route => route.abort());
+    await page.goto('/');
+    const esito = await page.evaluate(() => {
+      S.currentDoctor = { name: 'Dati Integrazione', username: 'francesco.colletto', loginAt: Date.now() };
+      activeFacilityId = 'struttura2';
+      openAdminUsersInApp();
+      const wrap = document.getElementById('admin-users-wrap');
+      const testo = document.getElementById('admin-users-struttura2') ? document.getElementById('admin-users-struttura2').innerText : '';
+      const disattiva = [...wrap.querySelectorAll('button')].filter(b => /Disattiva|Riattiva/.test(b.textContent)).filter(b => getComputedStyle(b).display !== 'none');
+      return { aperta: !!wrap, utenti: testo.includes('Maggio'), disattivaVisibili: disattiva.length };
+    });
+    expect(esito.aperta).toBe(true);
+    expect(esito.utenti).toBe(true);
+    expect(esito.disattivaVisibili).toBe(0);
+  });
+
   test('senza chiave di controllo nessun comando può partire', async ({ page }) => {
     await loginBypass(page, 'struttura2');
     const rifiuto = await page.evaluate(async () => {
